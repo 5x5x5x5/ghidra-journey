@@ -18,6 +18,10 @@ modules/*/exercises/network_structs
 modules/*/exercises/mini_server
 modules/*/exercises/mini_server_stripped
 modules/*/exercises/crypto_tool
+modules/*/exercises/artifacts_O0
+modules/*/exercises/artifacts_O1
+modules/*/exercises/artifacts_O2
+modules/*/exercises/artifacts_O3
 
 # General compiled artifacts
 *.o
