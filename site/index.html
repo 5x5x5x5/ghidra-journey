@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ghidra Journey — Reverse Engineering Learning Guide</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="vendor/highlight-dark.css" id="hljs-theme">
+</head>
+<body>
+
+  <!-- CRT scanline overlay -->
+  <div class="crt-overlay" aria-hidden="true"></div>
+
+  <!-- Mobile hamburger -->
+  <button class="hamburger" id="hamburger" aria-label="Toggle navigation">
+    <span></span>
+    <span></span>
+    <span></span>
+  </button>
+
+  <!-- Sidebar -->
+  <nav id="sidebar">
+    <div class="sidebar-header">
+      <div class="site-title">
+        <span class="title-cursor">&gt;</span> Ghidra<span class="title-accent">Journey</span>
+      </div>
+      <div class="site-subtitle">Reverse Engineering Guide</div>
+    </div>
+
+    <div class="theme-toggle-wrap">
+      <button id="theme-toggle" class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <circle cx="8" cy="8" r="3.5" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.05 3.05l1.41 1.41M11.54 11.54l1.41 1.41M3.05 12.95l1.41-1.41M11.54 4.46l1.41-1.41" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <svg class="icon-moon" width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <path d="M13.9 10.2A6.5 6.5 0 015.8 2.1a6.5 6.5 0 108.1 8.1z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="toggle-label">Theme</span>
+      </button>
+    </div>
+
+    <ul class="nav-links" id="nav-links">
+      <li><a href="#landing" data-module="landing" class="active">
+        <span class="nav-icon">//</span> Overview
+      </a></li>
+      <li><a href="#module-00" data-module="00">
+        <span class="nav-num">00</span> Setup &amp; Orientation
+      </a></li>
+      <li><a href="#module-01" data-module="01">
+        <span class="nav-num">01</span> What Disassembly Is
+      </a></li>
+      <li><a href="#module-02" data-module="02">
+        <span class="nav-num">02</span> Reconnaissance
+      </a></li>
+      <li><a href="#module-03" data-module="03">
+        <span class="nav-num">03</span> First Contact
+      </a></li>
+      <li><a href="#module-04" data-module="04">
+        <span class="nav-num">04</span> Reading the Listing
+      </a></li>
+      <li><a href="#module-05" data-module="05">
+        <span class="nav-num">05</span> Data Types &amp; Structs
+      </a></li>
+      <li class="nav-divider"><span>Core RE Skills</span></li>
+      <li><a href="#module-06" data-module="06">
+        <span class="nav-num">06</span> XREFs &amp; Graphs
+      </a></li>
+      <li><a href="#module-07" data-module="07">
+        <span class="nav-num">07</span> The Decompiler
+      </a></li>
+      <li><a href="#module-08" data-module="08">
+        <span class="nav-num">08</span> Compiler Fingerprints
+      </a></li>
+      <li class="nav-divider"><span>Automation</span></li>
+      <li><a href="#module-09" data-module="09">
+        <span class="nav-num">09</span> Scripting
+      </a></li>
+      <li><a href="#module-10" data-module="10">
+        <span class="nav-num">10</span> Headless Mode
+      </a></li>
+      <li class="nav-divider"><span>Advanced</span></li>
+      <li><a href="#module-11" data-module="11">
+        <span class="nav-num">11</span> Diffing &amp; Comparison
+      </a></li>
+      <li><a href="#module-12" data-module="12">
+        <span class="nav-num">12</span> Anti-RE
+      </a></li>
+      <li><a href="#module-13" data-module="13">
+        <span class="nav-num">13</span> Capstone
+      </a></li>
+    </ul>
+
+    <div class="sidebar-footer">
+      <div class="footer-meta">14 modules &middot; Linux x86-64</div>
+    </div>
+  </nav>
+
+  <!-- Sidebar backdrop for mobile -->
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+  <!-- Main content -->
+  <main id="main">
+    <div id="content">
+
+      <!-- Landing page -->
+      <div id="landing-page">
+        <div class="landing-hero">
+          <div class="hero-badge">Open Curriculum &middot; 14 Modules</div>
+          <h1 class="hero-title">
+            <span class="hero-line1">Learn Ghidra.</span>
+            <span class="hero-line2">Read Binaries.</span>
+            <span class="hero-line3">Reverse Everything.</span>
+          </h1>
+          <p class="hero-desc">
+            A modular, self-paced guide to binary reverse engineering with Ghidra.
+            Start from "what is disassembly" and build to analyzing real malware
+            on Linux x86-64.
+          </p>
+          <a href="#module-00" class="hero-cta">
+            <span class="cta-prompt">&gt;</span> Start Module 00: Setup
+          </a>
+        </div>
+
+        <section class="landing-section">
+          <h2 class="section-heading">
+            <span class="heading-marker">##</span> Code Example Patterns
+          </h2>
+          <p class="section-intro">
+            Five distinct patterns, introduced progressively as your skill grows.
+            Each serves a different purpose.
+          </p>
+          <div class="pattern-table-wrap">
+            <table class="pattern-table">
+              <thead>
+                <tr>
+                  <th>Pattern</th>
+                  <th>Name</th>
+                  <th>Modules</th>
+                  <th>Purpose</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="pattern-badge">A</span></td>
+                  <td>Compile-then-Reverse</td>
+                  <td>0 &ndash; 5</td>
+                  <td>Build mental model: what does the compiler do to your code?</td>
+                </tr>
+                <tr>
+                  <td><span class="pattern-badge">B</span></td>
+                  <td>Progressive Annotation</td>
+                  <td>6 &ndash; 8</td>
+                  <td>Learn the core RE workflow: rename, retype, iterate</td>
+                </tr>
+                <tr>
+                  <td><span class="pattern-badge">C</span></td>
+                  <td>Script-driven Exploration</td>
+                  <td>9 &ndash; 10</td>
+                  <td>Scale analysis beyond what's manually feasible</td>
+                </tr>
+                <tr>
+                  <td><span class="pattern-badge">D</span></td>
+                  <td>Compare and Detect</td>
+                  <td>11</td>
+                  <td>Identify variants, track changes across versions</td>
+                </tr>
+                <tr>
+                  <td><span class="pattern-badge">E</span></td>
+                  <td>Break the Crackme</td>
+                  <td>12</td>
+                  <td>Integrate all skills; build RE intuition under pressure</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="landing-section">
+          <h2 class="section-heading">
+            <span class="heading-marker">##</span> Module Map
+          </h2>
+          <div class="module-grid">
+            <a href="#module-00" class="module-card">
+              <div class="card-num">00</div>
+              <div class="card-body">
+                <div class="card-title">Setup &amp; Orientation</div>
+                <div class="card-desc">Install Ghidra, compile a test binary, complete the import-analyze-explore cycle.</div>
+              </div>
+            </a>
+            <a href="#module-01" class="module-card">
+              <div class="card-num">01</div>
+              <div class="card-body">
+                <div class="card-title">What Disassembly Is</div>
+                <div class="card-desc">Why disassembly is hard, linear sweep vs recursive descent, ELF format.</div>
+              </div>
+            </a>
+            <a href="#module-02" class="module-card">
+              <div class="card-num">02</div>
+              <div class="card-body">
+                <div class="card-title">Reconnaissance</div>
+                <div class="card-desc">Gather intel before opening Ghidra: file, readelf, nm, strings, ldd.</div>
+              </div>
+            </a>
+            <a href="#module-03" class="module-card">
+              <div class="card-num">03</div>
+              <div class="card-body">
+                <div class="card-title">First Contact</div>
+                <div class="card-desc">Navigate the CodeBrowser: Listing, Decompiler, Symbol Tree, hotkeys.</div>
+              </div>
+            </a>
+            <a href="#module-04" class="module-card">
+              <div class="card-num">04</div>
+              <div class="card-body">
+                <div class="card-title">Reading the Listing</div>
+                <div class="card-desc">x86-64 patterns: prologues, stack frames, conditionals, loops, arrays.</div>
+              </div>
+            </a>
+            <a href="#module-05" class="module-card">
+              <div class="card-num">05</div>
+              <div class="card-body">
+                <div class="card-title">Data Types &amp; Structs</div>
+                <div class="card-desc">Recover structs from offset arithmetic. The Structure Editor transforms output.</div>
+              </div>
+            </a>
+            <a href="#module-06" class="module-card card-accent">
+              <div class="card-num">06</div>
+              <div class="card-body">
+                <div class="card-title">XREFs &amp; Graphs</div>
+                <div class="card-desc">Cross-references, call graphs, function graphs. Transition to Pattern B.</div>
+              </div>
+            </a>
+            <a href="#module-07" class="module-card card-accent">
+              <div class="card-num">07</div>
+              <div class="card-body">
+                <div class="card-title">The Decompiler</div>
+                <div class="card-desc">Iterative annotation: rename, retype, override signatures, watch output improve.</div>
+              </div>
+            </a>
+            <a href="#module-08" class="module-card card-accent">
+              <div class="card-num">08</div>
+              <div class="card-body">
+                <div class="card-title">Compiler Fingerprints</div>
+                <div class="card-desc">Optimization effects, name mangling, finding main in stripped binaries.</div>
+              </div>
+            </a>
+            <a href="#module-09" class="module-card">
+              <div class="card-num">09</div>
+              <div class="card-body">
+                <div class="card-title">Scripting</div>
+                <div class="card-desc">GhidraScript API: function census, dangerous function finder, XOR decoder.</div>
+              </div>
+            </a>
+            <a href="#module-10" class="module-card">
+              <div class="card-num">10</div>
+              <div class="card-body">
+                <div class="card-title">Headless Mode</div>
+                <div class="card-desc">analyzeHeadless for batch processing. Scale to directories of binaries.</div>
+              </div>
+            </a>
+            <a href="#module-11" class="module-card">
+              <div class="card-num">11</div>
+              <div class="card-body">
+                <div class="card-title">Diffing &amp; Comparison</div>
+                <div class="card-desc">Program Diff, Function Comparison, BSim behavioral similarity.</div>
+              </div>
+            </a>
+            <a href="#module-12" class="module-card">
+              <div class="card-num">12</div>
+              <div class="card-body">
+                <div class="card-title">Anti-RE</div>
+                <div class="card-desc">Obfuscation, emulation, patching. Break a crackme with 5 anti-RE techniques.</div>
+              </div>
+            </a>
+            <a href="#module-13" class="module-card">
+              <div class="card-num">13</div>
+              <div class="card-body">
+                <div class="card-title">Capstone</div>
+                <div class="card-desc">Real-world binary analysis. All patterns combined. Professional workflow.</div>
+              </div>
+            </a>
+          </div>
+        </section>
+
+        <section class="landing-section">
+          <h2 class="section-heading">
+            <span class="heading-marker">##</span> Prerequisites
+          </h2>
+          <ul class="prereq-list">
+            <li>Basic C familiarity (pointers, structs, memory allocation)</li>
+            <li>Basic x86 assembly awareness (registers, mov, call, ret)</li>
+            <li>Linux command line comfort (gcc, make, shell basics)</li>
+            <li>A Linux system (Ubuntu/Fedora recommended) with Ghidra installed</li>
+          </ul>
+        </section>
+
+        <section class="landing-section">
+          <h2 class="section-heading">
+            <span class="heading-marker">##</span> Tools Used
+          </h2>
+          <div class="tools-grid">
+            <div class="tool-item"><strong>Ghidra</strong> &mdash; NSA's reverse engineering framework</div>
+            <div class="tool-item"><strong>GCC</strong> &mdash; compile exercise binaries</div>
+            <div class="tool-item"><strong>readelf / objdump / nm</strong> &mdash; binary inspection</div>
+            <div class="tool-item"><strong>strings / file / ldd</strong> &mdash; reconnaissance</div>
+          </div>
+        </section>
+      </div>
+      <!-- /landing-page -->
+
+      <!-- Module content rendered here -->
+      <article id="module-content" class="module-content" style="display:none"></article>
+
+      <!-- Prev/Next nav -->
+      <nav id="module-nav" class="module-nav" style="display:none">
+        <a id="nav-prev" href="#" class="nav-btn nav-prev">
+          <span class="nav-dir">&lt;&lt; prev</span>
+          <span class="nav-label" id="nav-prev-label"></span>
+        </a>
+        <a id="nav-next" href="#" class="nav-btn nav-next">
+          <span class="nav-dir">next &gt;&gt;</span>
+          <span class="nav-label" id="nav-next-label"></span>
+        </a>
+      </nav>
+
+    </div>
+  </main>
+
+  <!-- Vendor scripts -->
+  <script src="vendor/marked.min.js"></script>
+  <script src="vendor/highlight.min.js"></script>
+  <script src="vendor/highlight-bash.min.js"></script>
+  <script src="vendor/highlight-c.min.js"></script>
+  <script src="vendor/highlight-java.min.js"></script>
+  <script src="vendor/highlight-python.min.js"></script>
+  <script src="vendor/highlight-x86asm.min.js"></script>
+  <script src="vendor/highlight-makefile.min.js"></script>
+
+  <!-- App -->
+  <script src="js/app.js"></script>
+</body>
+</html>
