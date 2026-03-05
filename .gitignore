@@ -12,6 +12,9 @@ modules/*/exercises/target_static
 modules/*/exercises/target_stripped
 modules/*/exercises/target_bare
 modules/*/exercises/call_chain
+modules/*/exercises/asm_patterns
+modules/*/exercises/asm_patterns_debug
+modules/*/exercises/network_structs
 
 # General compiled artifacts
 *.o
