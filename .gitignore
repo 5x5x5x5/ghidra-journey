@@ -22,6 +22,8 @@ modules/*/exercises/artifacts_O0
 modules/*/exercises/artifacts_O1
 modules/*/exercises/artifacts_O2
 modules/*/exercises/artifacts_O3
+modules/*/exercises/cipher_v1
+modules/*/exercises/cipher_v2
 
 # General compiled artifacts
 *.o
