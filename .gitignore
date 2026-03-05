@@ -7,6 +7,11 @@ modules/*/exercises/switches_O0
 modules/*/exercises/switches_O1
 modules/*/exercises/switches_O2
 modules/*/exercises/switches_O3
+modules/*/exercises/target_default
+modules/*/exercises/target_static
+modules/*/exercises/target_stripped
+modules/*/exercises/target_bare
+modules/*/exercises/call_chain
 
 # General compiled artifacts
 *.o
