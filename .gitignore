@@ -15,6 +15,9 @@ modules/*/exercises/call_chain
 modules/*/exercises/asm_patterns
 modules/*/exercises/asm_patterns_debug
 modules/*/exercises/network_structs
+modules/*/exercises/mini_server
+modules/*/exercises/mini_server_stripped
+modules/*/exercises/crypto_tool
 
 # General compiled artifacts
 *.o

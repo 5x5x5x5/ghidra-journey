@@ -1,0 +1,182 @@
+# Module 6: Navigation Mastery — XREFs, Graphs, and Search
+
+## Why This Matters
+
+So far you've analyzed binaries where you had the source code. You could check your work at any time. That changes now.
+
+Real analysis — malware triage, vulnerability research, CTF challenges — starts with a binary and nothing else. No source, no symbols (usually), no documentation. You need systematic techniques for mapping what a binary does, and those techniques are built on three primitives: **cross-references**, **graphs**, and **search**.
+
+Cross-references answer "who calls this function?" and "who uses this data?" Graphs show the big picture — how functions relate to each other and how control flows within a function. Search finds the needles in the haystack. Together, they let you navigate a binary with thousands of functions and still find the code that matters.
+
+## Cross-References (XREFs)
+
+A cross-reference is Ghidra's record that one address refers to another. There are two directions:
+
+**References FROM** an address: what does this instruction access? A `CALL` instruction references the target function. A `MOV` that loads from a global address references that data.
+
+**References TO** an address: who accesses this? Which functions call this function? Which code reads or writes this global variable?
+
+### XREFs in the Listing
+
+Ghidra annotates the Listing with XREF markers:
+
+```
+                    print_banner
+XREF[3]:   main:00401234(c), init_server:004013a0(c), ...
+```
+
+The `(c)` means "call reference" — this function is called from those addresses. Other codes:
+- `(c)` — call reference
+- `(j)` — jump reference (branch target)
+- `(*)` — data read reference
+- `(w)` — data write reference
+
+Click any XREF to jump to the referring location.
+
+### The References Window
+
+For a comprehensive view, right-click any address and select **References > Show References To** (or **From**). This opens a table showing every reference, with columns for the source address, the type, and the referring function. You can sort and filter this table.
+
+For functions with many callers, this table is more practical than reading the XREF annotations in the Listing. Double-click any row to navigate to that reference.
+
+### Why XREFs Matter
+
+XREFs are the connective tissue of binary analysis. They answer questions like:
+- "I found a suspicious string. What code uses it?" → Follow the string's XREF
+- "I found a crypto function. What calls it?" → Check References To
+- "This function takes a config struct. Where is the struct initialized?" → Check References To the struct's address
+- "Does any code write to this global variable?" → Check for `(w)` references
+
+Strings and imported function names are the two best starting points for XREF-driven analysis. Start from what you recognize, follow the references, and the binary's structure reveals itself.
+
+## Function Call Graphs
+
+The **Function Call Graph** shows which functions call which other functions. In Ghidra:
+
+- **Window > Function Call Graph**: Shows the call graph centered on the current function
+- Nodes are functions, edges are calls
+- You can expand nodes to see deeper call chains
+- Double-click a node to navigate to that function
+
+The call graph is invaluable for understanding program structure at a high level. In a stripped binary with 200 functions, the call graph quickly shows you which functions are "hubs" (called by many others — likely utility functions) and which are "leaves" (called by one or two functions — likely specific logic).
+
+### Reading the Call Graph
+
+Look for patterns:
+- **Star pattern**: one function called by many others → probably a utility (logging, error handling, memory allocation wrapper)
+- **Chain pattern**: A → B → C → D → E → ... → a linear pipeline
+- **Fan-out pattern**: one function calls many others → probably `main` or a dispatcher/router
+- **Isolated cluster**: a group of functions that only call each other → a subsystem
+
+## Function Graphs (Control Flow)
+
+You used the Function Graph briefly in Module 3. Now use it more deliberately.
+
+Each node is a **basic block** — a straight-line sequence of instructions with one entry point and one exit point. The edges show control flow:
+- Green or blue edges → unconditional jumps
+- Conditional edges → branches (often colored differently for taken vs. not-taken)
+
+### What to Look For
+
+- **Diamond shape**: if/else (one block splits into two, which rejoin)
+- **Loop shape**: a backward edge from a block to an earlier block
+- **Multi-way branch**: one block with many outgoing edges → switch statement or dispatch table
+- **Long chain**: sequential blocks → straight-line code with no interesting control flow
+
+## Thunk Functions
+
+In dynamically linked binaries, Ghidra shows **thunk functions** for each imported library function. A thunk is a tiny wrapper that jumps through the PLT/GOT to the actual library code:
+
+```
+thunk_printf:
+    JMP qword ptr [GOT_printf]
+```
+
+Thunks appear in the Symbol Tree under the main function name. When you see `CALL thunk_printf`, it's just calling `printf` through the PLT indirection. For analysis purposes, treat thunks as the library functions they wrap.
+
+## Search Techniques
+
+### Search > Memory (S)
+
+Searches for byte patterns, strings, or regular expressions across the binary's address space. Use cases:
+- Find a specific string you saw in `strings` output
+- Search for a byte sequence like `\x00\x00\x00\x00` (null padding)
+- Search for instruction patterns in hex
+
+### Search > For Strings
+
+Specifically searches for ASCII or Unicode strings. More targeted than Memory search when you know you're looking for text.
+
+### Search > For Direct References
+
+Find all places that reference a specific address. This is the programmatic version of reading XREF annotations.
+
+### Search > For Instruction Patterns
+
+Search for specific assembly instruction sequences. If you find a suspicious instruction pattern (like `XOR` with a constant followed by `STOSB`), you can search for it throughout the binary to find similar code.
+
+## Exercise: Reverse Engineering a Stripped Server
+
+### What to Build
+
+```bash
+cd modules/06-xrefs-and-graphs/exercises/
+make
+```
+
+This compiles `mini_server.c` twice:
+- `mini_server` — with symbols (your answer key — don't look at this first)
+- `mini_server_stripped` — stripped (your analysis target)
+
+The program simulates a simple server with connection management, request routing, and logging.
+
+### What to Do in Ghidra
+
+Import **only `mini_server_stripped`** first. Analyze with defaults. Your goal is to figure out what this program does without looking at the source code or the unstripped binary.
+
+**Task 1 — Find main**:
+1. Navigate to `entry` (which Ghidra labels as the ELF entry point)
+2. The entry point calls `__libc_start_main`. The first argument to that function is the address of `main`. In the decompiler, it appears as the first parameter
+3. Follow that address. You've found `main`. Rename it (L)
+
+**Task 2 — Map the call graph from main**:
+1. Read `main`'s decompiler output. List every function it calls directly
+2. For each called function, give it a temporary name based on what you can see (e.g., `func_prints_banner`, `func_accepts_something`)
+3. Open the Function Call Graph (Window > Function Call Graph). How many levels deep does the call tree go from `main`?
+
+**Task 3 — String-guided exploration**:
+1. Open Window > Defined Strings
+2. Find `"MiniServ/0.4.2"` — follow its XREF. What function uses it?
+3. Find `"Connection limit reached"` — follow its XREF. What function produces this warning?
+4. Find `"/status"` and `"/echo/"` — follow their XREFs. You should land in a function that dispatches requests based on the path. Name it appropriately
+5. Find the format string `"[%s] %s: %s\n"` — what function uses it? This is likely a logging function
+
+**Task 4 — XREF analysis**:
+1. Find the logging function from Task 3. Check its References To — how many functions call it?
+2. Identify whether there are wrapper functions (functions that call the logger with a fixed first argument like "INFO" or "ERROR")
+3. Find a global variable that gets incremented in multiple places — check its `(w)` references. What does it count?
+
+**Task 5 — Function Graph analysis**:
+1. Find the request dispatcher (the function with string comparisons for `/status`, `/echo/`). Open its Function Graph
+2. How many basic blocks does it have?
+3. Identify the if/else chain — each path returns a different function pointer
+4. Find the function that processes a request and calls the handler through a pointer. In the Listing, you'll see `CALL RAX` (or similar) — an indirect call. Can you tell what functions might be called through this pointer?
+
+**Task 6 — Verify your work**:
+1. Now import `mini_server` (the unstripped version) into the same project
+2. Compare the function names Ghidra shows in the unstripped version to the names you assigned
+3. How close were you? Did the strings and XREFs guide you to the right understanding?
+
+### Check Your Understanding
+
+- How did you identify `main` from the stripped binary? Could this technique fail?
+- Which single reconnaissance technique (strings, XREFs, or call graphs) was most useful for understanding this binary? Why?
+- The request dispatcher uses function pointers. How did this appear in the disassembly? Could you determine the possible targets of the indirect call?
+- If this were a real server binary with 500 functions, how would you prioritize which functions to analyze first?
+- What's the difference between a "star" pattern and a "fan-out" pattern in the call graph? Which did you see for the logging function versus `main`?
+
+## Further Reading
+
+- The Ghidra Book, Chapter 9 (Cross-references — types, display, navigation)
+- The Ghidra Book, Chapter 10 (Graph views — function graphs, call graphs)
+- The Ghidra Book, Chapter 6 (Search features)
