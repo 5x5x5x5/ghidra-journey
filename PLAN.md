@@ -1,0 +1,608 @@
+# Ghidra & Disassembly: A Self-Paced Learning Guide
+
+## Design Principles
+
+**Audience**: Adult self-learners with basic C and assembly familiarity.
+**Platform**: Linux x86-64 (simplifies tooling; Windows/ARM introduced later as needed).
+**Goal**: Analyze real malware and obfuscated binaries with confidence.
+**Extensions**: Out of scope for now (no custom loaders, processor modules, or SLEIGH).
+
+### Code Example Strategy: The Escalating Patterns
+
+The guide uses five distinct code example patterns, introduced progressively as the learner's skill grows. Each pattern serves a different pedagogical purpose:
+
+| Pattern | Name | When Introduced | Purpose |
+|---------|------|-----------------|---------|
+| A | Compile-then-Reverse | Modules 1-5 | Build mental model of "what does the compiler do to my code?" |
+| B | Progressive Annotation | Modules 6-8 | Learn the core RE workflow: rename, retype, override, iterate |
+| C | Script-driven Exploration | Modules 9-10 | Scale analysis beyond what's manually feasible |
+| D | Compare and Detect | Module 11 | Identify variants, track changes across versions |
+| E | Break the Crackme | Module 12 | Integrate all skills under pressure; build RE intuition |
+
+**Pattern A** dominates early modules because the learner needs a "ground truth" — they wrote the C code, so they know what the disassembly *should* represent. This removes ambiguity and lets them focus on learning Ghidra's interface and reading assembly.
+
+**Pattern B** transitions the learner from "I know the answer" to "I must discover the answer." This is the actual work of reverse engineering. The key insight: providing type information to Ghidra dramatically improves decompiler output, so the RE process is iterative.
+
+**Pattern C** arrives when manual exploration hits its limits. A binary with 500 functions can't be explored one-by-one. Scripts let you ask questions like "which functions call `strcpy`?" or "what writes to this address?"
+
+**Pattern D** teaches the learner to leverage prior analysis. Real-world RE often involves variants of known malware or patched versions of software. Diffing and behavioral comparison save hours.
+
+**Pattern E** is the capstone pattern. Crackmes and CTF challenges have clear success criteria (you either find the flag or you don't) and force the learner to combine reading disassembly, using the decompiler, scripting, patching, and emulation.
+
+### Tooling Recommendation
+
+- **Install Ghidra locally** on a Linux system (Ubuntu/Fedora recommended)
+- **Use the built-in Script Manager** for scripting — no Eclipse/IDE setup needed initially
+- **GCC** for compiling exercise binaries (`gcc`, `gcc -O2`, `gcc -O0 -g`, `strip`)
+- **Standard Linux tools**: `file`, `readelf`, `objdump`, `nm`, `ldd`, `strings`
+- **Optional VM**: For malware analysis in later modules, a disposable VM (or container) is strongly recommended
+
+### Exercise Binary Strategy
+
+Create purpose-built C programs for each module. Each program is designed to exercise specific concepts at the right difficulty level. The learner compiles them, then analyzes the resulting binaries in Ghidra. This gives precise control over the learning curve.
+
+For later modules (obfuscation, real-world analysis), supplement with:
+- Public malware samples from MalwareBazaar or VirusTotal
+- CTF challenge binaries from past competitions (picoCTF, CSAW, etc.)
+- The book's own examples where referenced
+
+---
+
+## Module Map
+
+```
+Module 0: Setup & Orientation
+    |
+Module 1: What Disassembly Is
+    |
+Module 2: Reconnaissance — Before You Open Ghidra
+    |
+Module 3: First Contact — Ghidra's Interface
+    |
+Module 4: Reading the Listing — Assembly in Ghidra
+    |
+Module 5: Data Types, Structs, and Memory Layout
+    |
+Module 6: Navigation Mastery — XREFs, Graphs, and Search
+    |
+Module 7: The Decompiler — Your Most Powerful Lens
+    |
+Module 8: Compiler Fingerprints — What the Compiler Left Behind
+    |
+Module 9: Scripting Ghidra — Automating Analysis
+    |
+Module 10: Scaling Up — Headless Mode and Batch Analysis
+    |
+Module 11: Diffing and Comparison — Leveraging Prior Work
+    |
+Module 12: Obfuscation, Emulation, and Patching
+    |
+Module 13: Capstone — Real-World Binary Analysis
+```
+
+---
+
+## Module 0: Setup & Orientation
+
+**Goal**: Working Ghidra installation, compiled test binary, and familiarity with the project workflow.
+
+**Topics**:
+- Installing Ghidra (Java dependency, download, launch)
+- Ghidra's directory structure: `docs/`, `CheatSheet.html`, `analyzeHeadlessREADME.html`
+- Creating a Ghidra project (local, non-shared)
+- Compiling a trivial C program and importing it
+- The import → analyze → explore cycle
+
+**Exercise**: Compile a "hello world" with `gcc -o hello hello.c`, import into Ghidra, accept default analysis, and find `main` in the Symbol Tree. Locate the string "hello" in the Defined Strings window. Verify the decompiler shows something resembling your source code.
+
+**Code Pattern**: None yet — this is orientation.
+
+**Book Reference**: Ch 3 (Ghidra installation), Ch 4 (Project window, importing files)
+
+---
+
+## Module 1: What Disassembly Is
+
+**Goal**: Understand *why* disassembly is hard and what Ghidra is actually doing when it analyzes a binary.
+
+**Topics**:
+- Language generations: source → assembly → machine code
+- Compilation as a lossy, many-to-many transformation
+- Why you can't perfectly "undo" compilation
+- Disassembly algorithms: linear sweep vs. recursive descent
+- Ghidra uses recursive descent — what that means in practice
+- Binary formats: ELF structure (headers, sections, segments)
+
+**Exercise — Compile-then-Reverse (Pattern A)**:
+Write a C function with a `switch` statement (5+ cases). Compile twice: once with `-O0` and once with `-O2`. Load both into Ghidra.
+- At `-O0`, the switch likely uses a jump table — observe this in the listing
+- At `-O2`, the compiler may transform it into a series of comparisons or a different table structure
+- Compare: same source, different disassembly. This is the "many-to-many" problem made concrete
+
+**Key Insight to Internalize**: The disassembly is *not* the source code. It is one possible representation of the machine code, which is one possible compilation of the source code. You are always working with an approximation.
+
+**Book Reference**: Ch 1 (Disassembly Theory — especially linear sweep vs recursive descent comparison)
+
+---
+
+## Module 2: Reconnaissance — Before You Open Ghidra
+
+**Goal**: Learn to gather information about a binary *before* loading it into Ghidra. This is how professional analysts start every engagement.
+
+**Topics**:
+- `file` command and magic numbers
+- `readelf -h` / `readelf -S` / `readelf -l` for ELF structure
+- `nm` for symbol tables (when available)
+- `strings` for embedded text
+- `ldd` for dynamic library dependencies
+- `objdump -d` for quick disassembly glances
+- Detect-It-Easy (DiE) for more advanced classification
+- Static vs. dynamic linking and what it means for analysis
+
+**Exercise — Compile-then-Reverse (Pattern A)**:
+Compile the same program four ways:
+1. `gcc -o prog_default prog.c` (dynamic, with symbols)
+2. `gcc -static -o prog_static prog.c` (static)
+3. `gcc -s -o prog_stripped prog.c` (stripped symbols)
+4. `gcc -static -s -o prog_static_stripped prog.c` (static + stripped)
+
+Run `file`, `nm`, `ldd`, `strings`, and `readelf -h` on each. Document the differences. Then load all four into Ghidra and observe:
+- How many functions does Ghidra find in each?
+- Which has meaningful function names? Which doesn't?
+- How does static linking affect the function count?
+
+**Key Insight**: Stripped, statically linked binaries are what you'll face with real malware. Getting comfortable with "no symbols" starts here.
+
+**Book Reference**: Ch 2 (Classification tools, `file`, `nm`, `ldd`, `objdump`), Ch 3 (PE-bear, DiE)
+
+---
+
+## Module 3: First Contact — Ghidra's Interface
+
+**Goal**: Navigate the CodeBrowser fluently. Know where things are without hunting.
+
+**Topics**:
+- CodeBrowser layout: Listing, Decompiler, Symbol Tree, Data Type Manager, Program Trees, Console
+- The Listing window: addresses, bytes, mnemonics, operands, comments
+- Navigation: double-click labels, back/forward buttons, Go To (G)
+- The Symbol Tree: Imports, Exports, Functions, Labels, Classes, Namespaces
+- The Decompiler window: linked to the Listing, shows one function at a time
+- Essential hotkeys: G (go to), L (rename), Ctrl-L (retype), D (disassemble), C (clear), ; (comment)
+- Browser Field Formatter: customizing what the Listing shows
+- Recommended settings:
+  - Enable Cursor Text Highlight (Edit > Tool Options > Listing Fields > LEFT mouse)
+  - Consider disabling Markup Register Variable References for clearer assembly
+
+**Exercise — Compile-then-Reverse (Pattern A)**:
+Write a C program with 5-6 small functions that call each other in a chain: `main → validate_input → parse_data → transform → output_result → cleanup`. Each function should do something simple but distinct (string operations, arithmetic, a loop, a conditional).
+
+Import and analyze. Then complete these tasks using only the Ghidra UI:
+1. Find `main` in the Symbol Tree and navigate to it
+2. Follow each function call by double-clicking the label in the Listing
+3. Use the back button to retrace your steps
+4. Open the Function Graph for `transform` — identify the basic blocks
+5. Find a specific string in the Defined Strings window and follow its XREF back to the function that uses it
+6. Add a comment to one of the functions using `;`
+
+**Book Reference**: Ch 4 (Project window), Ch 5 (CodeBrowser, Listing, Symbol Tree, Data Type Manager)
+
+---
+
+## Module 4: Reading the Listing — Assembly in Ghidra
+
+**Goal**: Read x86-64 disassembly in Ghidra's listing and understand common instruction patterns.
+
+**Topics**:
+- Ghidra uses Intel syntax by default
+- Function prologue/epilogue: `push rbp; mov rbp,rsp; ... leave; ret`
+- Stack frame layout: local variables at negative offsets from RBP, parameters in registers (System V AMD64: RDI, RSI, RDX, RCX, R8, R9)
+- Common patterns:
+  - Function calls: `call` + return value in RAX
+  - Conditionals: `cmp`/`test` → `jz`/`jnz`/`jl`/`jg`
+  - Loops: backward jumps
+  - Array access: base + index * scale
+  - String operations: `lea` to load addresses
+- Flow arrows in the Listing (green = unconditional, colored = conditional)
+- Ghidra's automatic stack variable naming (`local_XX`, `param_X`)
+
+**Exercise — Compile-then-Reverse (Pattern A)**:
+Write a C program with these specific constructs, each in its own function:
+1. `if/else` branching
+2. `for` loop with array access
+3. `while` loop with pointer arithmetic
+4. Nested `if` with `&&` and `||`
+5. A function that takes 7+ parameters (forces stack passing in x86-64)
+6. A function that returns a struct by value
+
+Compile with `-O0 -g` (for debug info) and `-O0` (no debug info). Load both. Compare:
+- With debug info: local variable names match your source
+- Without: Ghidra assigns `local_XX` names — you must figure out what each variable does
+- Practice matching each assembly pattern back to the C construct that generated it
+
+**Book Reference**: Ch 5 (Listing window details), Ch 6 (Stack frames, calling conventions), Ch 7 (Navigation)
+
+---
+
+## Module 5: Data Types, Structs, and Memory Layout
+
+**Goal**: Understand how C data types appear in disassembly and how to help Ghidra recover them.
+
+**Topics**:
+- Global vs. stack vs. heap-allocated data
+- Arrays: constant indices vs. variable indices, how `base + offset` works
+- Structures: field access patterns, alignment and padding
+- How `malloc` + field offsets reveal heap-allocated structs
+- Ghidra's Structure Editor: creating and applying struct definitions
+- The Auto Create Structure feature in the decompiler
+- Data Type Manager: BuiltInTypes, program-specific types, archives
+
+**Exercise — Compile-then-Reverse (Pattern A)**:
+Write a C program that uses:
+```c
+struct NetworkPacket {
+    uint32_t src_ip;
+    uint16_t src_port;
+    uint16_t dst_port;
+    uint32_t dst_ip;
+    uint8_t  protocol;
+    uint8_t  flags;
+    uint16_t payload_len;
+    char     payload[64];
+};
+```
+Create three functions:
+1. One that fills a global `NetworkPacket`
+2. One that fills a stack-allocated `NetworkPacket`
+3. One that `malloc`s a `NetworkPacket` and fills it via pointer
+
+Compile and load into Ghidra. Without applying struct types, the decompiler shows ugly offset arithmetic. Then:
+1. Use the Structure Editor to define `NetworkPacket`
+2. Apply it to each of the three variables
+3. Watch the decompiler output transform — field names replace numeric offsets
+
+**Key Insight**: Providing type information is the single most impactful thing you can do to improve Ghidra's output. This is the foundation of Pattern B.
+
+**Book Reference**: Ch 8 (Data types, arrays, structs, alignment/padding)
+
+---
+
+## Module 6: Navigation Mastery — XREFs, Graphs, and Search
+
+**Goal**: Use cross-references, graphs, and search to navigate large binaries efficiently.
+
+**Pattern Transition**: This module begins the shift from Pattern A to **Pattern B (Progressive Annotation)**. You'll work with binaries where you *don't* have the source code.
+
+**Topics**:
+- Cross-references (XREFs): code and data references
+- The References window and XREF annotations in the Listing
+- Following XREFs forward (from) and backward (to)
+- Function Call Graphs: understanding call chains
+- Function Graphs: basic blocks and control flow
+- Thunk functions and their role in dynamic linking
+- Search: Memory search, String search, For Instruction Patterns, For Direct References
+
+**Exercise — Progressive Annotation (Pattern B)**:
+Use a pre-compiled binary you did NOT write. Good sources:
+- A simple open-source CLI tool compiled without debug info and stripped (e.g., a small utility from BusyBox or a tiny coreutils replacement)
+- Or: have a friend write a small program, compile it stripped, and give you the binary
+
+Your task:
+1. Start at `_start`, follow execution to `__libc_start_main`, identify `main`
+2. From `main`, enumerate all functions it calls directly
+3. For each called function, read the decompiler output and give it a meaningful name (L to rename)
+4. Find strings used by the program, follow their XREFs to the functions that use them
+5. Build a mental map: draw the Function Call Graph by hand, annotating what each function does
+6. For at least one function, retype the parameters based on how they're used (Ctrl-L)
+
+**Key Insight**: Strings are your best friend in unknown binaries. Error messages, format strings, filenames, and URLs all provide semantic context that guides your analysis.
+
+**Book Reference**: Ch 9 (Cross-references), Ch 10 (Graph views), Ch 6 (Search features)
+
+---
+
+## Module 7: The Decompiler — Your Most Powerful Lens
+
+**Goal**: Master the decompiler workflow — the iterative process of feeding Ghidra information to improve its output.
+
+**Topics**:
+- How the decompiler works: binary → p-code → C (independent from the Listing)
+- Why the Listing and Decompiler sometimes disagree
+- Decompiler analysis options (Edit > Tool Options > Decompiler > Analysis):
+  - Eliminate unreachable code
+  - Simplify predication
+  - Recover for-loops
+- The iterative improvement workflow:
+  1. Read decompiler output
+  2. Override function signatures (right-click → Override Signature)
+  3. Retype variables (Ctrl-L)
+  4. Rename variables (L)
+  5. Apply struct types
+  6. Repeat — each change propagates and improves other parts
+- Highlighting slices: forward slice (what does this variable affect?) and backward slice (what contributes to this value?)
+- Non-returning functions and how they affect decompilation
+
+**Exercise — Progressive Annotation (Pattern B)**:
+Revisit the stripped binary from Module 6. Pick the most complex function you found. Starting from the raw decompiler output:
+
+1. Count the `uVar` / `param_` variables — this is your baseline
+2. Look at format strings in `printf`/`puts` calls — they tell you types and names
+3. Override each `printf` signature with correct argument types
+4. Observe: new lines may appear in the decompiler as Ghidra realizes results are used
+5. Rename and retype all variables based on what you've learned
+6. Compare your final decompiler output to the function's actual behavior
+
+Document the before/after. The transformation should be dramatic — from unreadable type casts and `uVar` soup to clean, almost-source-level C.
+
+**Book Reference**: Ch 19 (The Decompiler — the `do_math` example is the canonical walkthrough)
+
+---
+
+## Module 8: Compiler Fingerprints — What the Compiler Left Behind
+
+**Goal**: Recognize how different compilers and optimization levels transform code, so you aren't confused by compiler artifacts.
+
+**Topics**:
+- Optimization effects: `-O0` vs `-O2` (function inlining, constant propagation, dead code elimination)
+- GCC vs. Clang differences in code generation
+- The `_start` → `__libc_start_main` → `main` chain in GCC Linux binaries
+- Finding `main` in a stripped binary (first argument to `__libc_start_main`)
+- C++ artifacts: name mangling (Intel/Itanium scheme: `_ZN8SubClass6vfunc1Ev`), vtables, RTTI
+- Using `c++filt` to demangle names, and Ghidra's built-in demangling
+- Recognizing common patterns: switch tables, ternary operators, SETNZ/NEG patterns, modulo via multiplication
+- Function ID (FidDb): how Ghidra identifies library functions by fingerprint
+
+**Exercise — Compile-then-Reverse (Pattern A), escalating to Pattern B**:
+Part 1 (Pattern A): Write a C program with a function that uses a switch statement, a ternary operator, and a modulo operation. Compile with GCC at `-O0`, `-O1`, `-O2`, `-O3`. Load all four into Ghidra. Document how each construct is compiled at each level.
+
+Part 2 (Pattern B): Download a small, stripped, real-world ELF binary (e.g., a statically compiled Go binary, or a Rust CLI tool). Can you identify what compiler produced it? Clues:
+- Mangled symbol names → C++ (GCC/Clang)
+- `.gopclntab` section → Go
+- Rust-style panic strings → Rust
+- Identify `main` using the `_start` technique
+
+**Book Reference**: Ch 20 (Compiler variations, function inlining, C++ name mangling, RTTI, finding `main`), Ch 13 (Function ID)
+
+---
+
+## Module 9: Scripting Ghidra — Automating Analysis
+
+**Goal**: Write Ghidra scripts that automate repetitive analysis tasks.
+
+**Pattern Transition**: This module introduces **Pattern C (Script-driven Exploration)**. Manual analysis doesn't scale to binaries with hundreds of functions.
+
+**Topics**:
+- The Script Manager window and script directories
+- GhidraScript base class: `currentProgram`, `currentAddress`, `currentLocation`, `monitor`
+- Flat API (FlatProgramAPI) vs. Program API
+- Key APIs:
+  - Navigation: `toAddr()`, `goTo()`
+  - Functions: `getFirstFunction()`, `getFunctionAfter()`, `getGlobalFunctions()`, `getFunctionAt()`
+  - Instructions: `getFirstInstruction()`, `getInstructionAfter()`, `getMnemonicString()`
+  - Cross-references: `getReferencesFrom()`, `getReferencesTo()`
+  - Memory: `getByte()`, `getBytes()`, `getInt()`
+  - Search: `find()`, `findBytes()`
+  - Labels: `createLabel()`, `getSymbolAt()`
+  - UI: `println()`, `popup()`, `askString()`, `askYesNo()`
+- PyGhidra (`#@runtime PyGhidra`): writing scripts in Python 3
+- Java vs. Python trade-offs for Ghidra scripting
+
+**Exercise — Script-driven Exploration (Pattern C)**:
+Write three scripts, each building on concepts from the previous:
+
+**Script 1 — Function Census** (Java):
+Enumerate all functions, print name + address + instruction count + whether it has any callers. This reveals "orphan" functions that nothing calls (possibly dead code or callbacks).
+
+**Script 2 — Dangerous Function Finder** (Java):
+Search for all calls to known-dangerous functions (`strcpy`, `sprintf`, `gets`, `strcat`). For each call site, print the calling function name, address, and a note about the vulnerability risk.
+
+**Script 3 — String Decoder** (Python/PyGhidra):
+Given a binary that XOR-encodes its strings with a single byte key, write a script that:
+1. Finds all byte sequences in a specific section
+2. Tries XOR with keys 0x01-0xFF
+3. If the result looks like printable ASCII, prints the decoded string and its address
+
+**Book Reference**: Ch 14 (Scripting — all 5 progressive examples), Ch 13 (PyGhidra CVE lookup example)
+
+---
+
+## Module 10: Scaling Up — Headless Mode and Batch Analysis
+
+**Goal**: Use Ghidra's headless analyzer for automated, large-scale binary analysis.
+
+**Topics**:
+- `analyzeHeadless` command syntax: project, import vs. process mode
+- Key options: `-import`, `-process`, `-recursive`, `-preScript`, `-postScript`
+- Processor and compiler spec options: `-processor`, `-cspec`, `-loader`
+- Batch processing: analyzing a directory of binaries
+- Practical use case: building a FidDb from a library (e.g., `libc.a`)
+- Combining headless mode with scripts from Module 9
+
+**Exercise — Script-driven Exploration (Pattern C)**:
+Batch analysis project:
+1. Collect 5-10 small ELF binaries (mix of stripped and unstripped)
+2. Write a headless postScript that runs the Dangerous Function Finder from Module 9 on each binary
+3. Run `analyzeHeadless` in import mode with `-recursive` on the directory
+4. Aggregate the results: which binaries have the most dangerous function calls?
+5. Prioritize: if you had limited time, which binary would you analyze first?
+
+**Book Reference**: Ch 16 (Headless Ghidra — the HeadlessSimpleROP example, batch FidDb creation)
+
+---
+
+## Module 11: Diffing and Comparison — Leveraging Prior Work
+
+**Goal**: Compare binaries and functions to identify changes, reuse prior analysis, and detect known code in unknown binaries.
+
+**Pattern Transition**: This module introduces **Pattern D (Compare and Detect)**.
+
+**Topics**:
+- Program Diff: comparing two versions of the same binary
+  - The Diff Details window: function diffs, label diffs, comment diffs
+  - Accept vs. Reject changes, Apply Selection (F3)
+- Function Comparison Provider (FCP): side-by-side function analysis
+  - Listing view vs. Decompiler view in FCP
+  - Byte, constant, and register difference filters
+  - Applying function signatures from one binary to another
+- BSim: behavioral similarity analysis
+  - How it works: behavioral signatures based on control flow and data usage (not raw bytes)
+  - When byte-level comparison fails (recompilation, optimization changes, obfuscation)
+  - Setting up a BSim database and querying it
+
+**Exercise — Compare and Detect (Pattern D)**:
+Write a C program with a crypto function (e.g., ROT13 or XOR cipher). Compile two versions:
+1. Version 1: original
+2. Version 2: modified to use a different key/algorithm, with renamed functions
+
+Compile both, strip both. Then:
+1. Load both into Ghidra, use Program Diff to find the differences
+2. Use FCP to compare the crypto functions side-by-side in Decompiler view
+3. Identify the exact instruction(s) that changed
+4. Apply your analysis (function names, types, comments) from Version 1 to Version 2
+
+Bonus: If BSim is available, generate behavioral signatures for both crypto functions and query one against the other. Observe that BSim finds the match even though the raw bytes differ.
+
+**Book Reference**: Ch 23 (Program Diff walkthrough, FCP crypto comparison, BSim)
+
+---
+
+## Module 12: Obfuscation, Emulation, and Patching
+
+**Goal**: Analyze binaries that actively resist reverse engineering. Use emulation and patching to defeat anti-analysis techniques.
+
+**Pattern Transition**: This module introduces **Pattern E (Break the Crackme)**.
+
+**Topics**:
+- Anti-static analysis techniques:
+  - Packing (compressed/encrypted binaries with a stub)
+  - Control-flow obfuscation (opaque predicates, dispatcher loops, computed jumps)
+  - Junk code insertion
+  - Instruction substitution (`MOV EAX, 0` → `XOR EAX, EAX`)
+  - String obfuscation (XOR encoding, Base64, custom ciphers)
+  - API hashing and indirection
+  - Symbol stripping
+- Static deobfuscation in Ghidra:
+  - Unpacking: recognizing packed binaries, extracting the real code
+  - Navigating obfuscated control flow
+  - Using scripts to decode strings at scale
+- Ghidra's emulator:
+  - EmulatorHelper for running code snippets within Ghidra
+  - Emulating a function to extract its output without running the binary
+  - The DEF CON CTF XOR-decode example from Ch 14
+- Binary patching:
+  - Planning a patch: determine what to change, where, and how
+  - Byte Viewer (Window > Bytes): hex editing with Edit Mode
+  - The built-in assembler: right-click → Patch Instruction
+  - Handling size mismatches: NOP padding for shorter replacements, code caves for longer ones
+  - Exporting: File > Export Program → Binary format
+  - Scripted patching: `clearListing()` + `setBytes()`
+
+**Exercise — Break the Crackme (Pattern E)**:
+Build a crackme binary (or use one from crackmes.one):
+
+**Crackme design** (if building your own):
+```
+1. Program checks if a debugger is attached (anti-debug)
+2. XOR-decodes a key string at runtime
+3. Validates user input against the decoded key
+4. Uses an opaque predicate (always-true condition) to confuse the graph
+5. On success, prints a flag
+```
+
+Your task:
+1. Load into Ghidra. The Function Graph will look confusing — identify the opaque predicate
+2. Find the XOR-decode routine. Use emulation or a script to extract the key without running the binary
+3. Identify the anti-debug check. Patch it (NOP out the check or invert the condition)
+4. Export the patched binary and verify it works
+5. Write up your analysis: how long did it take? What was your process?
+
+**Book Reference**: Ch 21 (Obfuscation — anti-static techniques, static deobfuscation, emulation), Ch 22 (Patching — Byte Viewer, assembler, oversized patches, exporting)
+
+---
+
+## Module 13: Capstone — Real-World Binary Analysis
+
+**Goal**: Apply everything to analyze a real binary that you have never seen before.
+
+**All Patterns Combined**: This module uses every pattern as needed. You choose the right technique for each situation.
+
+**Topics**:
+- The professional analysis workflow:
+  1. Reconnaissance (Module 2): `file`, `strings`, `readelf`, classification
+  2. Initial Ghidra analysis: import, accept defaults, orient yourself
+  3. Find `main` (Module 8): `_start` chain or symbol lookup
+  4. Triage: read `main` and its immediate callees in the decompiler
+  5. String-guided exploration: find interesting strings, follow XREFs
+  6. Deep analysis: annotate key functions (rename, retype, comment)
+  7. Scripted analysis: run dangerous-function finder, string decoder
+  8. If obfuscated: deobfuscate, emulate, patch as needed
+  9. Document findings
+
+**Exercise Options** (choose based on interest):
+
+**Option A — Malware Analysis** (recommended for the stated goal):
+Download a known malware sample from MalwareBazaar (in a VM/container!). Choose something classified as a simple backdoor or RAT with available write-ups you can check your work against.
+1. Perform full reconnaissance
+2. Identify anti-analysis techniques used
+3. Map the malware's capabilities (C2 communication, persistence, data exfiltration)
+4. Write a brief analysis report: IOCs, behavioral summary, network indicators
+
+**Option B — CTF Challenge**:
+Pick an RE challenge from a past CTF (picoCTF, CSAW, OverTheWire). Solve it using only Ghidra and the techniques from this guide.
+
+**Option C — Patch Analysis**:
+Download two versions of an open-source binary (e.g., before and after a security fix). Use Program Diff to find the patched vulnerability. Write up what was vulnerable and how it was fixed.
+
+**Book Reference**: All chapters. This is the integration point.
+
+---
+
+## Appendix: Key Ghidra Hotkeys
+
+| Hotkey | Action |
+|--------|--------|
+| G | Go to address/label |
+| L | Rename (label/variable/function) |
+| Ctrl-L | Retype (change data type) |
+| ; | Set EOL comment |
+| Ctrl-; | Set plate comment |
+| D | Disassemble |
+| C | Clear code bytes |
+| F | Create function |
+| T | Choose data type |
+| [ | Create array |
+| Shift-[ | Create structure |
+| Ctrl-Shift-F | Search for scalar |
+| S | Search memory |
+
+## Appendix: Recommended Reading Order in "The Ghidra Book"
+
+The book is 23 chapters across 5 parts. For this guide's goals, prioritize in this order:
+
+**Read first** (foundations):
+- Ch 1: Disassembly Theory
+- Ch 2-3: Binary Classification
+- Ch 4-5: Ghidra Projects and CodeBrowser
+- Ch 6-7: Disassembly Navigation
+
+**Read second** (core RE skills):
+- Ch 8: Data Types and Structures
+- Ch 9: Cross-References
+- Ch 10: Graphs
+- Ch 19: The Decompiler
+- Ch 20: Compiler Variations
+
+**Read third** (automation and scaling):
+- Ch 13: Extending Ghidra's Worldview (FidDb, data type archives)
+- Ch 14: Scripting
+- Ch 16: Headless Analysis
+
+**Read fourth** (advanced):
+- Ch 21: Obfuscation and Emulation
+- Ch 22: Patching
+- Ch 23: Diffing, FCP, BSim
+
+**Skip for now** (extension development):
+- Ch 11-12: Collaboration, Ghidra Server
+- Ch 15: Eclipse/IDE integration
+- Ch 17: Custom Loaders
+- Ch 18: Processor Modules / SLEIGH

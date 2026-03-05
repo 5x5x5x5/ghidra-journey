@@ -1,0 +1,24 @@
+# Source books — never commit copyrighted material
+*.pdf
+
+# Compiled exercise binaries (readers should compile locally)
+modules/*/exercises/hello
+modules/*/exercises/switches_O0
+modules/*/exercises/switches_O1
+modules/*/exercises/switches_O2
+modules/*/exercises/switches_O3
+
+# General compiled artifacts
+*.o
+*.a
+*.so
+*.out
+
+# Ghidra project files
+*.gpr
+*.rep/
+*.lock
+
+# OS junk
+.DS_Store
+Thumbs.db
