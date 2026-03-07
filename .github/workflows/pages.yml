@@ -29,9 +29,11 @@ jobs:
           cp -r modules _site/modules
           touch _site/.nojekyll
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v4
 
       - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
 
       - id: deployment
         uses: actions/deploy-pages@v4
