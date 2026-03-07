@@ -182,7 +182,12 @@
     moduleContent.innerHTML =
       '<div class="loading-indicator">Loading module\u2026</div>';
 
-    var url = "../modules/" + mod.dir + "/README.md";
+    // When served from site/ subdir (local dev), go up one level.
+    // On GitHub Pages (root), modules/ is a sibling to index.html.
+    var modulesBase = window.location.pathname.includes("/site/")
+      ? "../modules/"
+      : "modules/";
+    var url = modulesBase + mod.dir + "/README.md";
     fetch(url)
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
