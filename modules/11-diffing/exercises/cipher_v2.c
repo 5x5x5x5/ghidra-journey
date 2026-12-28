@@ -3,7 +3,7 @@
  *
  * Changes from v1:
  *   - XOR key changed from 0x5A to 0x3C
- *   - Bug fix: null-terminates output buffers
+ *   - Hardening: null-terminates output buffers
  *   - Function renamed: encode_buffer → transform_buffer
  *   - New feature: checksum validation on decode
  *   - Version string updated to "2.0.0"

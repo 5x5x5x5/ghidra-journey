@@ -1,14 +1,19 @@
 /*
  * Module 11 Exercise: cipher_v1.c (Version 1)
  *
- * A simple encryption tool. Version 2 (cipher_v2.c) changes the
- * cipher algorithm, fixes a bug, and renames a function. The
- * student uses Program Diff and Function Comparison Provider (FCP)
- * to find and understand the differences.
+ * A simple encryption tool. The Makefile builds it twice:
+ *   cipher_v1          the original, XOR key 0x5A
+ *   cipher_v1_rekeyed  the same source with -DXOR_KEY=0x3C
+ * Every function in those two sits at the same address, which is the
+ * situation Program Diff is built for.
+ *
+ * Version 2 (cipher_v2.c) is a real new release: code was added, so
+ * almost everything moved. That one needs Version Tracking.
  *
  * Changes between v1 and v2:
  *   - XOR key changes from 0x5A to 0x3C
- *   - Bug fix: v1 doesn't null-terminate the output; v2 does
+ *   - Hardening: v2 null-terminates the output buffers. v1 leaves that
+ *     to the caller, which gets away with it by printing with %.*s
  *   - Function rename: encode_buffer → transform_buffer
  *   - New feature in v2: checksum validation
  */
@@ -19,7 +24,9 @@
 #include <stdint.h>
 
 #define VERSION "1.0.0"
+#ifndef XOR_KEY
 #define XOR_KEY 0x5A
+#endif
 #define MAX_INPUT 256
 
 uint32_t compute_checksum(const uint8_t *data, size_t len) {
@@ -38,7 +45,7 @@ void encode_buffer(const uint8_t *input, uint8_t *output, size_t len) {
         b = (b << 4) | (b >> 4);  /* nibble swap */
         output[i] = b;
     }
-    /* BUG: no null terminator on output */
+    /* No null terminator: the caller has to track the length */
 }
 
 void decode_buffer(const uint8_t *input, uint8_t *output, size_t len) {
@@ -48,7 +55,7 @@ void decode_buffer(const uint8_t *input, uint8_t *output, size_t len) {
         b ^= XOR_KEY;
         output[i] = b;
     }
-    /* BUG: no null terminator on output */
+    /* No null terminator: the caller has to track the length */
 }
 
 void print_hex(const uint8_t *data, size_t len) {

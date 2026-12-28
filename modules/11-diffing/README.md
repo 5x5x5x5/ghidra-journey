@@ -6,69 +6,73 @@ Analysis is expensive. If you spent 20 hours reverse engineering version 1 of a 
 
 This is the core use case for binary diffing: comparing two versions of the same binary to find what changed, transfer annotations, and focus analysis on the delta. In security, this is called **patch diffing** — comparing pre-patch and post-patch binaries to find the vulnerability that was fixed.
 
-Ghidra provides three tools at different granularity levels: **Program Diff** (whole-binary comparison), **Function Comparison Provider** (side-by-side function analysis), and **BSim** (behavioral similarity for finding similar code across different binaries).
+Ghidra provides four tools for this. The question that picks the right one is: *how far apart are the two binaries?*
+
+| Situation | Tool |
+|-----------|------|
+| Same layout, a few bytes or annotations differ | **Program Diff** |
+| New release of the same program, code has moved | **Version Tracking** |
+| Two specific functions you want to read side by side | **Function Comparison** |
+| Similar code somewhere in a pile of unrelated binaries | **BSim** |
 
 ## Program Diff
 
-Program Diff compares two binaries that are related — typically two versions of the same program.
+Program Diff compares two programs **address by address**. Whatever is at `00101236` in one is compared with whatever is at `00101236` in the other. That's exactly right in some cases:
+- A binary before and after somebody patched a few bytes
+- Two builds that differ only in a constant, like a key or a server address
+- Two copies of the same binary, annotated by different people
+
+It's exactly wrong when code has moved. Insert one function near the start of a program, and everything after it shifts. Program Diff then compares each function with some unrelated function that happens to have its old address, and reports that nearly everything changed.
 
 ### How to Use It
 
-1. Open the first binary in the CodeBrowser (this is your "active" program)
-2. Go to Tools > Program Differences
-3. Select the second binary from your project
-4. Ghidra calculates the differences and highlights them in the Listing
-
-### What It Compares
-
-Program Diff checks for differences in:
-- **Bytes**: raw instruction changes
-- **Code units**: disassembly differences
-- **Functions**: added, removed, or modified functions
-- **Labels**: renamed symbols
-- **Comments**: added or changed comments
-- **Data types**: struct definitions and type annotations
-- **References**: changes in cross-reference patterns
-
-The Diff Details window shows a summary of all differences, categorized by type. You can filter to show only the categories you care about.
+1. Open the first program in the CodeBrowser. This is the one that can receive changes
+2. Tools > View Program Differences (2), and select the second program
+3. Choose what to compare: bytes, code units, labels, functions, comments, and so on
+4. Differences are highlighted in the Listing. Right-click for Next Difference, and press F5 for the details at the current location
 
 ### Applying Differences
 
-This is the real power: you can **apply** analysis from one binary to another.
+You can copy differences from the second program **into the first**. Select them and use Apply Selection (F3).
 
-1. In the Diff view, select the differences you want to transfer
-2. Use Apply Selection (F3) to copy annotations from the second binary to the first
-3. This transfers function names, comments, data types, and labels
+**Check the settings before you press F3.** Right-click > Show Diff Apply Settings lists what gets copied, and by default that includes the **bytes**. If you only want the names and comments, set Bytes and Code Units to **Ignore**. Otherwise you'll overwrite the very change you're investigating with the old version, and nothing will warn you.
 
-This workflow is ideal for patch analysis: fully annotate the pre-patch binary, then apply your analysis to the post-patch binary and focus on the new code.
+## Version Tracking
 
-### Limitations
+Version Tracking is made for the harder case, where the program was rebuilt and everything moved. It doesn't compare addresses. It pairs up functions with **correlators**, each looking for a different kind of evidence: identical bytes, identical instructions with different operands, the same strings referenced, and so on. Each proposed pair is a *match*. You accept the ones you believe, and Ghidra copies the **markup** (names, signatures, comments, types) across to the function's new address.
 
-Program Diff works best when the binaries are closely related — compiled from similar source with similar compiler settings. If the binaries have very different layouts (different compilers, different optimization levels, or heavy refactoring), the diff may produce too many false positives to be useful.
+It's a separate tool. Start it from the Tool Chest in the Project window (the footprints icon):
 
-## Function Comparison Provider (FCP)
+1. File > New Session. The **source** is the program you've already analyzed, and the **destination** is the new one
+2. Run **Automatic Version Tracking** from the toolbar. It tries the most reliable correlators first, accepts matches that are safe, and applies the markup
+3. Work through what's left. The Version Tracking Functions window has a filter called **Show Only Unmatched Functions**
 
-FCP lets you compare individual functions side by side, even from different binaries. It's more surgical than Program Diff.
+That leftover list is the best part. The automatic pass matches what stayed the same, so the functions it *can't* match are the ones that changed or are new. For patch analysis, that's your reading list.
+
+## Function Comparison
+
+Function Comparison shows two functions side by side, even from different programs. You use it on pairs you've already found.
 
 ### How to Use It
 
-1. Navigate to a function in one binary
-2. Go to Window > Function Comparison
-3. Add functions from the same or a different binary
-4. FCP shows them side by side in both Listing (assembly) and Decompiler views
+1. Right-click a function in the Listing (or select several in the Window > Functions table) and choose **Compare Function(s)**
+2. Use the window's toolbar to add functions from the same or another program
+3. Switch between the Decompiler and Listing tabs. Both highlight the differences
 
 ### Difference Filters
 
-FCP highlights differences and lets you filter by type:
-- **Byte differences**: actual instruction bytes changed
-- **Constant differences**: same instruction but different immediate values (e.g., XOR key changed)
-- **Register differences**: same operation but different register assignment
+Not every difference matters, so you can hide the kinds you don't care about.
 
-The **constant differences** filter is particularly useful for crypto analysis — it reveals key changes while ignoring register allocation differences that are irrelevant.
+In the **Listing** tab, right-click for:
+- Ignore Bytes As Differences
+- Ignore Operand Constants As Differences
+- Ignore Operand Registers As Differences
 
-### Applying Signatures
+If a function was rebuilt and the compiler picked other registers, ignoring registers clears away the noise and leaves the real change.
 
-From FCP, you can apply one function's signature (name, parameter types, return type) to another function. This is how you transfer analysis when Program Diff is too coarse.
+In the **Decompiler** tab, a toolbar button toggles **exact constant matching**. Turn it on and a changed key or buffer size lights up. Turn it off to check whether anything *besides* the constants changed.
+
+You can also copy a function's name or signature from one side to the other here.
 
 ## BSim — Behavioral Similarity
 
@@ -82,12 +86,12 @@ Byte-level comparison fails when:
 - Minor refactoring rearranges code
 - Obfuscation modifies surface-level instruction patterns
 
-BSim's behavioral signatures are resilient to these changes. Two functions that do the same thing will have similar BSim signatures even if their bytes are completely different.
+BSim gets its signatures from the decompiler's cleaned-up view of a function, so it tolerates these changes much better than anything based on bytes. Two compilations of the same source usually score as similar even if few of their bytes agree. Heavy obfuscation or a real rewrite still defeats it.
 
 ### How BSim Works
 
 1. Ghidra generates a behavioral feature vector for each function
-2. These vectors are stored in a BSim database (H2 or PostgreSQL)
+2. These vectors are stored in a BSim database (a local H2 file is enough to start; PostgreSQL and Elasticsearch are there for large collections)
 3. You query the database: "find functions similar to this one"
 4. BSim returns matches ranked by similarity score
 
@@ -96,9 +100,8 @@ BSim's behavioral signatures are resilient to these changes. Two functions that 
 - **Malware family analysis**: find shared code across variants
 - **Library identification**: match unknown functions against a database of known libraries
 - **Cross-architecture comparison**: compare an x86 binary to an ARM binary (behavioral, not byte-level)
-- **Obfuscation resistance**: find the original function even after obfuscation
 
-BSim requires more setup than Program Diff or FCP (you need to create and populate a database), but it's far more powerful for non-trivial comparisons.
+BSim requires more setup than the other three (you need to create and populate a database), but it's the only one that answers "have I seen this code before?" across thousands of binaries.
 
 ## Exercise: Patch Diffing a Cipher Tool
 
@@ -109,49 +112,64 @@ cd modules/11-diffing/exercises/
 make
 ```
 
-This compiles two versions of a simple cipher tool — both stripped. Version 2 has several changes from version 1, and your job is to find them using Ghidra's comparison tools.
+This compiles a simple cipher tool three times, all stripped:
+
+| Binary | What it is |
+|--------|------------|
+| `cipher_v1` | The original. You'll annotate this one |
+| `cipher_v1_rekeyed` | The same source with a different key. Same layout |
+| `cipher_v2` | A real new release: code added, changed, and moved |
+
+Your job is to carry your work from the first to the other two, and to find out what changed.
 
 ### What to Do in Ghidra
 
-Import both `cipher_v1` and `cipher_v2` into the same Ghidra project. Analyze both with defaults.
+Import all three into the same Ghidra project. Open each one, analyze it with defaults, and save.
 
 **Task 1 — Initial Exploration**:
 1. Open `cipher_v1`. Find `main` (using the `_start` technique). Name the functions you find
 2. Identify the encode function, the decode function, the checksum function, and the hex print function
 3. Give every function a meaningful name and add comments
+4. Save. Program Diff reads the saved version of the other file, not what you have open
 
-**Task 2 — Program Diff**:
-1. With `cipher_v1` open, go to Tools > Program Differences
-2. Select `cipher_v2`
-3. In the Diff Details, how many differences does Ghidra find?
-4. Filter to show only byte/code unit differences. Which functions changed?
-5. Can you spot the XOR key change from the diff highlighting?
+**Task 2 — Program Diff on the Rekeyed Build**:
+1. Open `cipher_v1_rekeyed`, the one *without* your names. Use Tools > View Program Differences and select `cipher_v1`
+2. Compare bytes only. You should get three small spots, 22 bytes in all. One is 20 bytes long and isn't code. Which section is it in, and why would it differ? (Hint: `readelf -n`)
+3. The other two are single bytes, inside two functions. What changed?
+4. Get the differences again, this time with labels, functions, and comments included. Open the Diff Apply Settings, set Bytes and Code Units to **Ignore**, select everything, and press F3
+5. Your names are now in the rekeyed build. Check that the key is still the new one. If it isn't, undo (Ctrl-Z) and look at step 4 again
 
-**Task 3 — Function Comparison**:
-1. Open the Function Comparison Provider
-2. Add the encode function from `cipher_v1` and its counterpart from `cipher_v2`
-3. Switch to the Decompiler view. What changed?
-4. Use the constant differences filter. The XOR key change should be highlighted while register differences are hidden
-5. Compare the decode functions. Find both the key change and the null terminator fix
+**Task 3 — Program Diff on the New Release**:
+1. Open `cipher_v2` and compare it with `cipher_v1`, bytes only
+2. This time there are over 300 differing spots. Pick one of the functions you named, and look at what's at the same address in `cipher_v2`
+3. What would have happened to your names if you'd pressed F3 here? Close the diff without applying anything
 
-**Task 4 — Find the New Function**:
-1. `cipher_v2` has a function that `cipher_v1` doesn't: the checksum validation function
-2. Can you find it using the diff? Look for functions in `cipher_v2` that have no match in `cipher_v1`
-3. What does this new function do? How is it called?
+**Task 4 — Version Tracking**:
+1. Start the Version Tracking tool and create a session with `cipher_v1` as the source and `cipher_v2` as the destination
+2. Run Automatic Version Tracking
+3. Look at `cipher_v2`. The checksum and hex-print functions have your names now, at their new addresses. Which functions didn't get one?
+4. `main` is a special case. Version Tracking found a likely partner for it, because both call the same matched functions, but it isn't sure enough to accept the match on its own. Find the **Implied Match** in the matches table, check it, then accept it and apply its markup
 
-**Task 5 — Transfer Analysis**:
-1. Apply your function names and comments from `cipher_v1` to `cipher_v2` using the diff's Apply Selection feature
-2. Verify that the transferred names are correct — do they still make sense with the code changes?
-3. Name the new function that only exists in `cipher_v2`
+**Task 5 — Read the Leftovers**:
+1. In the Version Tracking Functions window, show only the unmatched functions. Skip the library stubs like `printf`, which have names already. That leaves encode and decode on the source side, and three `FUN_` functions on the destination side
+2. Work out which belongs to which, and create a manual match for each pair. Apply the markup
+3. Open each pair in Function Comparison. In the encode functions, find **two** changes. One is a constant. What's the other?
+4. What does the third function on the destination side do? Who calls it? Name it
+
+**Task 6 — Write the Change Log**:
+1. Describe every difference between v1 and v2 in a few lines, as if you were writing release notes
+2. Compare with the comment at the top of `cipher_v2.c`. One item on that list can't be seen in the stripped binaries at all. Which one, and why?
 
 ### Check Your Understanding
 
 - You diffed two versions and found that one function has a different constant value. What kinds of changes could this represent? (Hint: keys, buffer sizes, error codes, ...)
-- Program Diff shows "no differences" for a function, but the function was recompiled with a different register allocation. Why doesn't Diff catch this? Would BSim?
+- A function was recompiled and does the same thing, but the compiler picked different registers. What does Program Diff show? What would BSim show?
+- v2 writes a null terminator after the encoded text and v1 doesn't. Is that a bug in v1? (Look at how each version prints the result.) What would you need to know before you called it a vulnerability?
 - A malware author releases a new variant that does the same thing but was compiled with a different compiler. Which comparison tool would you use?
-- When applying analysis from v1 to v2, what could go wrong? When would transferred annotations be incorrect?
+- When transferring analysis from v1 to v2, what could go wrong? When would transferred annotations be incorrect?
 - You have a library of 500 analyzed malware samples and receive a new sample. How would you use BSim to check if it shares code with any previous sample?
 
 ## Further Reading
 
-- The Ghidra Book, Chapter 23 (Program Diff walkthrough, FCP crypto comparison, BSim)
+- The Ghidra Book, Chapter 23 (Program Diff walkthrough, Function Comparison, BSim)
+- Help > Contents > Version Tracking, in Ghidra itself: a full workflow and a description of each correlator
