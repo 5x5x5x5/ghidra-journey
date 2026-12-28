@@ -6,9 +6,21 @@ Before you can analyze a single byte of malware, you need a working environment 
 
 Think of this as tuning your instrument before the performance.
 
+## Getting the Exercises
+
+Every module comes with C source you compile yourself. Clone the repository, and run all the commands in this guide from its top-level directory unless a module says otherwise:
+
+```bash
+git clone https://github.com/5x5x5x5/ghidra-journey.git
+cd ghidra-journey
+sudo apt install build-essential    # GCC and make, if you don't have them
+```
+
+The assembly shown in this guide came from GCC 13.3 on Ubuntu 24.04. Another compiler version will give you slightly different output. Module 1 explains why that's normal.
+
 ## Installing Ghidra
 
-Ghidra requires a JDK (Java Development Kit), version 21 or later.
+This guide was checked against Ghidra 12.2, which needs a 64-bit JDK (Java Development Kit), version 25 or later. Older Ghidra releases accept older JDKs, so check the release notes if you're staying on one.
 
 ### 1. Install Java
 
@@ -22,35 +34,45 @@ If not, install OpenJDK:
 
 ```bash
 # Ubuntu/Debian
-sudo apt install openjdk-21-jdk
+sudo apt install openjdk-25-jdk
 
 # Fedora
-sudo dnf install java-21-openjdk-devel
+sudo dnf install java-25-openjdk-devel
 ```
+
+If your distribution doesn't package version 25 yet, Eclipse Temurin (adoptium.net) has builds for every major Linux.
 
 ### 2. Download Ghidra
 
-Get the latest release from the NSA's GitHub repository. Unzip it somewhere permanent — Ghidra runs directly from the extracted directory, no installer needed.
+Get the latest release from the NSA's GitHub repository (github.com/NationalSecurityAgency/ghidra). Download the `ghidra_<version>_PUBLIC_<date>.zip` file, not the source code archive. Unzip it somewhere permanent — Ghidra runs directly from the extracted directory, no installer needed.
 
 ```bash
-# Example (adjust version number to latest)
-unzip ghidra_11.3_PUBLIC_20250219.zip -d ~/tools/
+mkdir -p ~/tools
+unzip ghidra_12.2_PUBLIC_*.zip -d ~/tools/
 ```
 
 ### 3. Launch
 
 ```bash
-~/tools/ghidra_11.3_PUBLIC/ghidraRun
+~/tools/ghidra_12.2_PUBLIC/ghidraRun
 ```
 
 The first launch takes a moment. You'll see the Project window — Ghidra's home screen.
+
+There's a second launcher, `support/pyghidraRun`, which starts the same Ghidra with Python 3 scripting turned on. You won't need it until Module 9.
+
+Later modules refer to the installation directory as `$GHIDRA_HOME`. Set it now and save yourself some typing:
+
+```bash
+export GHIDRA_HOME=~/tools/ghidra_12.2_PUBLIC    # add this to ~/.bashrc
+```
 
 ### Useful files in the Ghidra directory
 
 Poke around before diving in:
 
 - `docs/CheatSheet.html` — one-page hotkey reference, worth printing
-- `docs/analyzeHeadlessREADME.html` — for batch/automated analysis later
+- `support/analyzeHeadlessREADME.html` — for batch/automated analysis later
 - `docs/GhidraClass/` — NSA's own training materials
 
 ## Your First Project
@@ -95,7 +117,7 @@ This compiles a small C program called `hello`. Nothing fancy — it prints a me
 
 4. **Read the decompiler output**: The Decompiler window (right panel) should show something resembling your original C code. It won't be identical — variable names will be different, types might be slightly off — but the structure should be recognizable.
 
-5. **Find the string**: Open Window > Defined Strings. Look for the message text. Click it — the Listing jumps to where that string lives in the binary's data section. Notice the **XREF** annotation — it tells you which function references this string. Click the XREF to jump back to the code that uses it.
+5. **Find the string**: Open Window > Defined Strings. Look for the message text and double-click it — the Listing jumps to where that string lives in the binary's read-only data. Notice the **XREF** annotation — it tells you which function references this string. Double-click the XREF to jump back to the code that uses it.
 
 6. **Navigate**: Use the back arrow (Alt-Left) to return to where you were. Try double-clicking function names in the Listing to follow calls. Use Alt-Left to come back.
 
@@ -130,7 +152,7 @@ You'll internalize these over time. For now, just know they exist:
 |-----|--------|
 | G | Go to address or label |
 | L | Rename something (function, variable, label) |
-| ; | Add an end-of-line comment |
+| ; | Add a comment (opens on the end-of-line tab) |
 | Ctrl-L | Change data type of a variable |
 | D | Disassemble bytes as code |
 | Alt-Left | Navigate back |

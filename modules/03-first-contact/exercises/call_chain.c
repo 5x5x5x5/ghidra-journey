@@ -1,12 +1,12 @@
 /*
  * Module 3 Exercise: call_chain.c
  *
- * Purpose: A program with a clear chain of function calls for
+ * Purpose: A program with a clear pipeline of function calls for
  * practicing Ghidra navigation. Each function does something
  * distinct so the decompiler output is recognizable.
  *
- * Call graph:
- *   main → validate_input → parse_data → transform → output_result → cleanup
+ * main calls each stage in order (the stages don't call each other):
+ *   validate_input, parse_data, transform, output_result, cleanup
  *
  * Design goals for the exercise:
  *   - Each function has a different "shape" (string ops, arithmetic,
@@ -134,7 +134,7 @@ int validate_input(const char *input) {
 
     for (size_t i = 0; i < len; i++) {
         char c = input[i];
-        if (!isdigit(c) && c != ',' && c != ' ' && c != '-' && c != '\t') {
+        if (!isdigit((unsigned char)c) && c != ',' && c != ' ' && c != '-' && c != '\t') {
             fprintf(stderr, "Validation failed: illegal character '%c' at position %zu\n",
                     c, i);
             return 0;

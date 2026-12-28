@@ -90,33 +90,40 @@ Import all four binaries into your Ghidra project. Analyze each one with default
 
 **Step 1: Find `classify_number` in each binary.**
 
-Navigate to the `classify_number` function in each. This function uses a `switch` statement, an `if/else` chain, and some arithmetic — all constructs that compilers love to transform.
+Navigate to `classify_number` in each. It's a `switch` on `n % 7`. While you're there, find `score_value` too: that one is an `if/else` chain followed by a small loop. Compilers love to transform both, but not in the same way.
 
 **Step 2: Compare the switch statement.**
 
-In the `-O0` build, the switch likely compiles to a series of comparisons and jumps, or a jump table. In optimized builds, the compiler may:
-- Reorder the cases
+You might expect `-O0` to turn a switch into a plain list of comparisons. GCC doesn't. Seven consecutive cases are enough for it to build a **jump table** at every level, `-O0` included: one bounds check, then an indirect jump through a table of offsets. Module 8 covers how that works. For other switches, a compiler may also:
+- Compare its way to the answer, when the case values are far apart
 - Merge cases with identical bodies
-- Replace the switch with arithmetic (e.g., turning `case 0: return 10; case 1: return 20;` into `return (x + 1) * 10`)
-- Eliminate the switch entirely if it can prove the input range
+- Replace the switch with a lookup into an array of results
+- Eliminate cases it can prove are never reached
 
-Open the Function Graph (Window > Function Graph) for `classify_number` at each optimization level. Count the basic blocks. The `-O0` version will have more blocks than `-O2` or `-O3`.
+Open the Function Graph (Window > Function Graph) for `classify_number` at each optimization level and count the basic blocks. Then do the same for `score_value`. With GCC 13, `classify_number` barely moves (12 blocks at `-O0`, 11 above that) while `score_value` drops from 12 to 6 or 7.
+
+**Try a negative number.** The source looks as if it covers every possible remainder, so is the `default` case dead code? Run `./switches_O0 -3` and find out. In C, `%` takes the sign of the left operand, so `-3 % 7` is `-3`. The compiler knows that and keeps the bounds check. When you catch yourself thinking "this branch can never run," check.
 
 **Step 3: Check for inlining.**
 
-Look at `main` in the `-O2` and `-O3` builds. Has the compiler inlined `classify_number`? If so, you won't find it as a separate function — its code was pasted directly into `main`. This is one of the most disorienting things about optimized binaries: functions you wrote may not exist as functions in the binary.
+When a compiler **inlines** a function, it pastes the body into the caller instead of generating a call. Look for two different outcomes:
 
-Check the Symbol Tree: is `classify_number` listed as a function in all four builds?
+- `double_it` is `static`, so nothing outside this file can call it. Search the Symbol Tree for it in each build. It exists at `-O0` and is gone from `-O1` up: once it was inlined, nobody needed the standalone copy.
+- `classify_number` is not `static`. Search for it too: it's listed in all four builds. Now look at `main`. At `-O2` it still calls `classify_number`. At `-O3` the call is gone and the logic has been pasted into `main`, but the standalone copy stays, because some other file might have wanted to call it.
+
+So a function you wrote may not exist in the binary at all, or it may exist and never be called. Both are disorienting the first time you meet them.
+
+One more oddity at `-O3`: Ghidra may show part of `main` as a separate `FUN_` function that uses strange variables like `unaff_EBX`. The compiler moved an unlikely path of `main` out of the way, and Ghidra took it for a function. The `unaff_` prefix means "this register was used without being set here," which is a good hint that you're looking at a fragment of something else.
 
 **Step 4: Compare the decompiler output.**
 
-For each binary, read the decompiler output for `classify_number` (or wherever its logic ended up). How close is it to the original source? The `-O0` version should be quite close. The `-O3` version may look completely different — different variable count, different control flow, possibly no switch at all.
+For each binary, read the decompiler output for `classify_number` and `score_value`. How close is each to the original source? `classify_number` stays readable at every level, because Ghidra recognizes jump tables and prints them as a `switch`. `score_value` drifts: at `-O2` the loop has been worked out in advance and replaced with a line of arithmetic. Then read `main` at `-O3`, with everything inlined into it. That one takes work.
 
 ### Check Your Understanding
 
 - Why does the same source code produce different disassembly at different optimization levels?
 - If a function you wrote doesn't appear in the Symbol Tree, what might have happened?
-- Look at the basic block count in the Function Graph across optimization levels. Why does it decrease with higher optimization?
+- `score_value` loses about half its basic blocks from `-O0` to `-O2`, but `classify_number` keeps nearly all of them. Why can the compiler simplify one and not the other? (Hint: find the loop in `score_value` at `-O2`, and look for a `CMOV` instruction.)
 - The decompiler shows C-like code, but it's not your original C. What's different? What information was lost during compilation?
 
 ### Going Further
@@ -142,14 +149,14 @@ When Ghidra analyzes a binary, it doesn't just disassemble everything. It runs a
 
 If an analyzer finds new code, it may trigger additional passes of other analyzers. The process is iterative — Ghidra keeps refining its understanding until no new discoveries are made.
 
-You can see (and control) which analyzers run through Analysis > Auto Analyze when you first open a binary, or later through Analysis > Auto Analyze from the CodeBrowser menu.
+You can see (and control) which analyzers run. Ghidra shows the list when you first open a binary, and Analysis > Auto Analyze brings it back later.
 
 ## Key Takeaways
 
 1. **Disassembly is reconstruction, not reversal.** You're building an approximation, not recovering the original source.
 2. **The compiler makes choices.** Optimization level, target architecture, and compiler version all affect the output. The same source produces different binaries.
 3. **Ghidra traces control flow.** It uses recursive descent from known entry points. Code that's unreachable through static analysis may be missed.
-4. **ELF structure matters.** Sections tell tools what bytes mean. Program headers tell the OS how to load the file. Stripping removes the former but not the latter.
+4. **ELF structure matters.** Sections tell tools what bytes mean. Program headers tell the OS how to load the file. Stripping removes the symbol tables and leaves both of those in place.
 
 ## Further Reading
 

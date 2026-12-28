@@ -6,9 +6,9 @@
  * -O3 and compares the disassembly to learn compiler patterns.
  *
  * Constructs:
- *   - switch statement (jump table vs. if-else chain vs. binary search)
- *   - Ternary operator (conditional move vs. branch)
- *   - Modulo by constant (magic multiplication trick at -O1+)
+ *   - Dense switch (jump table) and sparse switch (compare tree)
+ *   - Ternary operator vs. if statement (conditional move vs. branch)
+ *   - Modulo by constant (magic multiply) vs. by variable (IDIV)
  *   - Small function (inlining candidate)
  *   - Loop with invariant (hoisting at -O1+)
  *   - Struct copy (memcpy call vs. register moves)
@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
-/* --- Switch statement (jump table behavior varies by -O level) --- */
+/* --- Dense switch: consecutive cases become a jump table, even at -O0 --- */
 
 const char *day_name(int day) {
     switch (day) {
@@ -32,7 +32,26 @@ const char *day_name(int day) {
     }
 }
 
-/* --- Ternary operator (conditional move pattern) --- */
+/* --- Sparse switch: a table would be mostly holes, so expect compares --- */
+
+const char *status_text(int code) {
+    switch (code) {
+    case 200: return "OK";
+    case 301: return "Moved Permanently";
+    case 404: return "Not Found";
+    case 418: return "I'm a teapot";
+    case 500: return "Internal Server Error";
+    case 503: return "Service Unavailable";
+    default:  return "Unhandled";
+    }
+}
+
+/* --- Ternary vs. if --- */
+/*
+ * clamp and clamp_if compute the same thing. GCC turns simple ternaries
+ * into CMOV even at -O0. The if version branches at -O0 and only becomes
+ * CMOV once optimization is on.
+ */
 
 int clamp(int value, int lo, int hi) {
     int result = (value < lo) ? lo : value;
@@ -40,11 +59,20 @@ int clamp(int value, int lo, int hi) {
     return result;
 }
 
-/* --- Modulo by constant --- */
+int clamp_if(int value, int lo, int hi) {
+    if (value < lo) {
+        value = lo;
+    }
+    if (value > hi) {
+        value = hi;
+    }
+    return value;
+}
+
+/* --- Modulo --- */
 /*
- * At -O0: uses DIV/IDIV instruction
- * At -O1+: compiler replaces with multiplication by magic constant
- *           followed by shift — much faster, very confusing to read
+ * Constant divisor: GCC multiplies by a magic constant and shifts at
+ * every level, -O0 included. Don't expect an IDIV here.
  */
 
 int classify_by_remainder(int n) {
@@ -53,6 +81,14 @@ int classify_by_remainder(int n) {
     if (r == 1 || r == 6) return 50;
     if (r == 2 || r == 5) return 25;
     return 10;
+}
+
+/*
+ * Variable divisor: there's no constant to precompute, so this is a real
+ * IDIV at every level.
+ */
+int remainder_by(int n, int divisor) {
+    return n % divisor;
 }
 
 /* --- Small inlining candidate --- */
@@ -113,13 +149,22 @@ int main(void) {
     /* Ternary / clamp */
     int vals[] = {-5, 0, 50, 100, 150};
     for (int i = 0; i < 5; i++) {
-        printf("clamp(%d, 0, 100) = %d\n", vals[i], clamp(vals[i], 0, 100));
+        printf("clamp(%d, 0, 100) = %d / %d\n", vals[i],
+               clamp(vals[i], 0, 100), clamp_if(vals[i], 0, 100));
+    }
+
+    /* Sparse switch */
+    int codes[] = {200, 404, 418, 999};
+    for (int i = 0; i < 4; i++) {
+        printf("Status %d: %s\n", codes[i], status_text(codes[i]));
     }
 
     /* Modulo */
     for (int n = 0; n < 14; n++) {
         printf("classify(%d) = %d\n", n, classify_by_remainder(n));
     }
+
+    printf("remainder_by(100, 7) = %d\n", remainder_by(100, 7));
 
     /* Inlining */
     printf("sum_of_squares(3,4,5) = %d\n", sum_of_squares(3, 4, 5));

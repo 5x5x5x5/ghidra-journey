@@ -7,7 +7,9 @@
  *
  * Things to look for:
  *   - How the switch statement is implemented (jump table? comparisons?)
- *   - Whether classify_number gets inlined into main at higher -O levels
+ *   - At which level main stops calling classify_number and inlines it
+ *   - Whether the function still exists afterwards (compare the external
+ *     classify_number with the static double_it)
  *   - How the compiler simplifies the arithmetic in score_value
  *   - Basic block count differences in Function Graph view
  */
@@ -16,9 +18,13 @@
 #include <stdlib.h>
 
 /*
- * A switch with enough cases to potentially generate a jump table.
- * At -O0, expect a series of comparisons or a jump table.
- * At -O2+, the compiler may restructure this significantly.
+ * A dense switch: seven consecutive cases. GCC builds a jump table for
+ * this even at -O0. Clang -O2 goes further and replaces the whole switch
+ * with a lookup into an array of string pointers.
+ *
+ * Note the default case. C's % keeps the sign of the dividend, so a
+ * negative n that isn't a multiple of 7 gives a remainder of -1 to -6
+ * and lands there.
  */
 const char *classify_number(int n) {
     switch (n % 7) {
@@ -37,7 +43,7 @@ const char *classify_number(int n) {
     case 6:
         return "one short";
     default:
-        return "unreachable";
+        return "negative remainder";
     }
 }
 
@@ -69,10 +75,11 @@ int score_value(int x, int y) {
 }
 
 /*
- * A small helper to see if it gets inlined at higher optimization.
- * Single-line return functions are prime inlining candidates.
+ * A small helper that gets inlined as soon as optimization is on.
+ * Because it is static, no other file can call it, so once it has been
+ * inlined the compiler drops the standalone copy entirely.
  */
-int double_it(int v) {
+static int double_it(int v) {
     return v * 2;
 }
 

@@ -2,7 +2,7 @@
 
 ## Why This Matters
 
-The Decompiler is Ghidra's most distinctive feature. Other disassemblers show you assembly; Ghidra also shows you something resembling the original C code. But "resembling" is the key word — the raw decompiler output is often full of casts, unnamed variables, and confusing type widths. It's technically correct but hard to read.
+The Decompiler is the feature most people use Ghidra for. A plain disassembler shows you assembly; Ghidra also shows you something resembling the original C code. But "resembling" is the key word — the raw decompiler output is often full of casts, unnamed variables, and confusing type widths. It's technically correct but hard to read.
 
 The skill isn't reading the decompiler. The skill is **improving it**. Every time you rename a variable, retype a parameter, or apply a struct definition, the decompiler re-analyzes the function and produces better output. Analysis is an iterative dialogue between you and the decompiler: you provide information, it provides better code, which helps you provide more information. Professional analysts spend most of their time in this loop.
 
@@ -20,7 +20,7 @@ This is why the Decompiler sometimes disagrees with what you see in the Listing.
 
 You rarely need to look at p-code directly, but understanding it exists explains some Ghidra behavior. P-code is a register-transfer language with operations like `COPY`, `INT_ADD`, `LOAD`, `STORE`, `BRANCH`, `CALL`. It abstracts away register names and instruction encodings, letting Ghidra's analysis work the same way on x86, ARM, MIPS, or any other supported architecture.
 
-You can view p-code for any instruction: right-click in the Listing → PCode.
+To see it, turn on the Listing's PCode field: click the **Edit the Listing fields** button in the Listing toolbar, choose the **Instruction/Data** tab, right-click the **PCode** field, and select Enable Field. Every instruction now shows its p-code underneath. Look at a `CMP` once and you'll see why the decompiler has so much to clean up. Then disable it again, because it makes the Listing very long.
 
 ## The Iterative Improvement Workflow
 
@@ -36,13 +36,16 @@ Start by reading the decompiler's initial attempt. It will have:
 
 This is your baseline. Note how many unnamed variables exist and where the output is hardest to read.
 
-### Step 2: Override Function Signatures
+### Step 2: Correct Function Signatures
 
-The highest-impact change is often correcting function signatures — especially for library calls. If Ghidra doesn't know that `printf`'s first argument is `const char *format`, it can't infer the types of the remaining arguments.
+The highest-impact change is often correcting a function's signature. If Ghidra knows that a function takes a `const char *` and returns a `struct CryptoContext *`, that information flows into every place it's called.
 
-Right-click a function call in the Decompiler → **Override Signature** (or right-click the function name in the Listing → **Edit Function Signature**). Provide the correct return type and parameter types.
+Ghidra already knows the signatures of common library functions like `printf` and `malloc`. The ones that need you are the program's own. There are two commands, and they do different things:
 
-After overriding a signature, the decompiler re-analyzes all callers. You may see new variables appear, casts disappear, and types propagate to other functions.
+- **Edit Function Signature** (right-click the function's name) changes the function itself. Every caller benefits. This is the one you want nearly all the time.
+- **Override Signature** (right-click a call) changes how *one call site* is decompiled. Use it when a single call needs special treatment: an indirect call through a pointer, or a variadic function where Ghidra guessed the arguments wrong.
+
+After you edit a signature, look at the callers again. Casts disappear, and types propagate to variables you haven't touched.
 
 ### Step 3: Retype Variables
 
@@ -79,7 +82,7 @@ You rarely need to change these defaults. If the decompiler is producing strange
 
 ## Highlighting Slices
 
-Right-click a variable in the Decompiler and select:
+Right-click a variable in the Decompiler and open the **Highlight** submenu:
 
 **Forward Slice**: Highlights all code that this variable's value flows into — "what does this value affect?" Useful for tracing how user input propagates through a function.
 
@@ -115,18 +118,19 @@ Import `crypto_tool` (the stripped binary) and analyze with defaults. Your goal:
 
 **Task 2 — Start with Strings**:
 1. Find `"Usage: %s <password> [message]\n"` in Defined Strings. Follow its XREF — this should confirm your identification of `main`
-2. Find `"Key"`, `"IV"`, `"Ciphertext"` — these are labels passed to a hex-printing function. Follow the XREFs to identify and rename that function
+2. Find `"Ciphertext"` — it's a label passed to a hex-printing function. Follow the XREF to identify and rename that function. It's also called with the labels `"Key"` and `"IV"`, but you won't find those in Defined Strings: they're shorter than the minimum length Ghidra uses, so they show up as `DAT_` addresses. Go to one of them and use Data > string on it, and the call becomes readable
 3. Find `"Error: data length %zu is not a multiple of %d"` — this is in an encryption or decryption function. Which one?
 4. Find `"Verification: PASS"` / `"Verification: FAIL"` — these are in `main`. Use them as landmarks
 
-**Task 3 — Override Library Signatures**:
-1. In `main`, find calls to `printf`, `fprintf`, `calloc`, `malloc`, `memcpy`, `memcmp`, `strlen`
-2. For each, verify or override the function signature. Especially important: `fprintf`'s first param is `FILE *`, `calloc` takes `size_t nmemb, size_t size`
-3. After overriding signatures, re-read the decompiler output. Has it improved?
+**Task 3 — Correct the Program's Signatures**:
+1. In `main`, look at the calls to `printf`, `calloc`, `memcmp`, and `strlen`. Hover over each name. Ghidra already has the right signatures, and that's where the few good types in `main` come from
+2. Now do the same job for the program's own functions. Start with the hex-printing function from Task 2: use Edit Function Signature to give it a label (`char *`), a data pointer (`uchar *`), and a length (`size_t`), returning `void`
+3. Do the encryption and decryption functions next. Work out what each parameter is from how `main` uses it
+4. Re-read `main` after each change. Which one helped the most?
 
 **Task 4 — Identify and Type the Crypto Context**:
 1. Find the function that allocates and initializes a context (it calls `malloc`, then writes to offsets from the result)
-2. Note the offsets used: they tell you the struct layout
+2. Note the offsets used: they tell you the struct layout. Check your total against the size passed to `malloc` (0x20)
 3. Create a `CryptoContext` struct in the Data Type Manager based on the offsets
 4. Apply the struct to the relevant variables
 5. Watch the decompiler transform — offset arithmetic becomes field names
@@ -147,7 +151,7 @@ Import `crypto_tool` (the stripped binary) and analyze with defaults. Your goal:
 - What was the single change that most improved the decompiler output? Was it function signatures, struct types, or variable renaming?
 - The Feistel round function uses bit rotations (`(x << 7) | (x >> 25)`). How did the decompiler show this before and after you applied the correct types?
 - When you typed the context parameter as `CryptoContext *`, did the decompiler automatically figure out that fields like `ctx->rounds` are `uint32_t`? Or did you need to define the struct first?
-- If you override a function signature incorrectly (wrong number or types of parameters), what happens to the decompiler output? (Try it — you can always undo with Ctrl-Z)
+- If you give a function the wrong signature (wrong number or types of parameters), what happens to the decompiler output? (Try it — you can always undo with Ctrl-Z)
 - Why does iterative annotation work? What information does each step give the decompiler that it couldn't figure out on its own?
 
 ## Further Reading

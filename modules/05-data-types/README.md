@@ -2,9 +2,9 @@
 
 ## Why This Matters
 
-When Ghidra first shows you a function, the decompiler output is full of expressions like `*(int *)(param_1 + 0x14)` and `*(undefined2 *)(local_48 + 8)`. This is Ghidra telling you: "something accesses memory at these offsets, but I don't know the structure." It's correct but unreadable.
+When Ghidra first shows you a function, the decompiler output is full of expressions like `*(undefined1 *)(param_1 + 0x10)` and `*(undefined2 *)(local_48 + 8)`. This is Ghidra telling you: "something accesses memory at these offsets, but I don't know the structure." It's correct but unreadable.
 
-The single most impactful thing you can do as an analyst is **tell Ghidra about data types**. Apply a struct definition, and `*(int *)(param_1 + 0x14)` becomes `pkt->protocol`. The code transforms from a puzzle of pointer arithmetic into something close to the original source.
+The single most impactful thing you can do as an analyst is **tell Ghidra about data types**. Apply a struct definition, and `*(undefined1 *)(param_1 + 0x10)` becomes `pkt->protocol`. The code transforms from a puzzle of pointer arithmetic into something close to the original source.
 
 Malware frequently uses custom structures — network protocol buffers, configuration blocks, C2 command structures. Recognizing struct access patterns and reconstructing the types is a core analysis skill.
 
@@ -17,22 +17,22 @@ C programs use three kinds of memory, and each looks different in the disassembl
 Global and static variables live in the `.data` section (initialized) or `.bss` section (zero-initialized). Their addresses are fixed at link time — the assembly accesses them via absolute or RIP-relative addresses.
 
 ```
-LEA  RAX, [g_packet]          ; load address of global struct
-MOV  dword ptr [RAX], 0xC0A80001   ; write to first field
+MOV  dword ptr [g_packet], 0xc0a80001    ; write to the first field
+MOV  word ptr [g_packet[4]], 0x3039      ; write 4 bytes further in
 ```
 
-In Ghidra, global variables appear in the Symbol Tree under **Labels** (or **Data** if Ghidra has typed them). You can navigate to their address and see the raw bytes.
+In Ghidra, global variables appear in the Symbol Tree under **Labels**. You can navigate to their address and see the raw bytes.
 
 ### Stack Variables
 
 Local variables live on the stack, at negative offsets from RBP. A struct on the stack looks like a series of writes to adjacent negative offsets:
 
 ```
-MOV  dword ptr [RBP + -0x50], 0x0A000002   ; first field
-MOV  word ptr  [RBP + -0x4C], 0xD431       ; second field (2 bytes later)
+MOV  dword ptr [RBP + local_68], 0xa000002   ; first field
+MOV  word ptr  [RBP + local_64], 0xd431      ; second field (4 bytes later)
 ```
 
-Without a struct definition, Ghidra names these `local_50`, `local_4c`, etc. — separate variables. With the struct applied, they become fields of the same variable.
+Without a struct definition, Ghidra treats `local_68`, `local_64`, and so on as separate variables. With the struct applied, they become fields of the same variable.
 
 ### Heap Variables
 
@@ -52,12 +52,14 @@ The key insight: **when the same base register is used with multiple different c
 
 Without type information, the decompiler shows:
 ```c
-*(uint32_t *)param_1 = 0xc0a80005;
-*(uint16_t *)((long)param_1 + 4) = 0x1f90;
-*(uint32_t *)((long)param_1 + 8) = 0x8080808;
-*(uint16_t *)((long)param_1 + 0xc) = 0x35;
-*(uint8_t *)((long)param_1 + 0xe) = 0x11;
+*param_1 = 0xc0a80005;
+*(undefined2 *)(param_1 + 1) = 0x1f90;
+param_1[2] = 0x8080808;
+*(undefined2 *)(param_1 + 3) = 0x35;
+*(undefined1 *)(param_1 + 4) = 0x11;
 ```
+
+Watch the arithmetic there. Ghidra guessed that `param_1` points to 4-byte values, so `param_1 + 3` means 12 bytes in, not 3. Offsets in the decompiler are scaled by the pointer's type. Offsets in the Listing never are.
 
 With the struct applied:
 ```c
@@ -89,14 +91,15 @@ When you're reconstructing a struct in Ghidra and an offset doesn't match what y
 
 ## Arrays of Structs
 
-When code loops over an array of structs, you'll see a pattern where the loop index is multiplied by the struct's **stride** (total size including padding):
+When code loops over an array of structs, the loop index gets multiplied by the struct's **stride** (total size including padding). Sometimes that's an `IMUL` with the size as a constant. More often the compiler finds something cheaper. For a 32-byte struct, it shifts left by 5:
 
 ```
-IMUL EAX, EAX, 0x1c    ; i * sizeof(RouteEntry) = i * 28
-LEA  RDX, [g_route_table + RAX]  ; &g_route_table[i]
+MOV  EAX, dword ptr [RBP + local_14]   ; load i
+CDQE
+SHL  RAX, 0x5                          ; i * 32 = i * sizeof(struct)
 ```
 
-The constant in the `IMUL` (here, 0x1c = 28) tells you the struct's total size. This is a strong clue for reconstruction.
+Other sizes come out as a chain of shifts and additions. You don't have to work those out by hand, because the decompiler already has: it prints this one as `i * 0x20`. That number is the struct's total size, and it's a strong clue for reconstruction.
 
 ## Using Ghidra's Structure Editor
 
@@ -107,8 +110,11 @@ The Structure Editor is where you define struct types that transform the decompi
 1. Open the Data Type Manager (lower-left panel)
 2. Right-click your program's data type archive → New > Structure
 3. Name it (e.g., `NetworkPacket`)
-4. Add fields one by one: name, type, size
-5. Watch the offset column to verify alignment
+4. Tick the **pack** checkbox. Ghidra will then insert padding by the same rules as a C compiler. With packing off, a structure is exactly the bytes you put in it, so a 4-byte and a 2-byte field make a 6-byte struct instead of 8
+5. Add fields one by one: type and name
+6. Watch the offset column and the total size, and compare them with what you see in the code
+
+Already have a header, or happy to type C? File > Parse C Source turns definitions into Ghidra types, with padding worked out for you.
 
 ### The Auto Create Structure Shortcut
 
@@ -160,30 +166,30 @@ Import `network_structs` and analyze with defaults. The exercise has three phase
 
 **Phase 1 — See the Problem**:
 1. Navigate to `fill_global_packet`
-2. Read the decompiler output. You'll see raw offset arithmetic — writes to specific offsets from a global address. Note the offsets: 0, 4, 8, 0xc, 0xe, 0xf, 0x10, 0x12
+2. Read the decompiler output. This binary still has its symbols, so Ghidra knows `g_packet` is 84 bytes long, but not what's inside. You'll see things like `g_packet._4_2_ = 0x3039`, which reads as "the 2 bytes at offset 4." Write down every offset and size: 0, 4, 8, 0xc, 0x10, 0x11, 0x12, 0x14
 3. Navigate to `create_heap_packet`. Same pattern but through a pointer from `malloc`
-4. Navigate to `lookup_route`. The loop over the route table uses a stride multiplication — can you spot it?
+4. Navigate to `lookup_route`. Find the stride in the decompiler output, then find the shift that produces it in the Listing
 
 **Phase 2 — Apply Structure Types**:
 1. Open the Data Type Manager
 2. Create a new struct called `Endpoint`:
    - `ip` (uint32, offset 0)
    - `port` (uint16, offset 4)
-   Note: the struct will be 8 bytes with 2 bytes of padding after `port` (alignment for the next Endpoint)
-3. Create `NetworkPacket`:
+   - Tick **pack**, and check that the total size is 8. The 2 bytes after `port` are padding, so that the next `Endpoint` starts on a 4-byte boundary
+3. Create `NetworkPacket` (also packed; the total should come to 84, or 0x54):
    - `src` (Endpoint, offset 0)
    - `dst` (Endpoint, offset 8)
    - `protocol` (uint8, offset 16)
    - `flags` (uint8, offset 17)
    - `payload_len` (uint16, offset 18)
    - `payload` (char[64], offset 20)
-4. Apply `NetworkPacket *` to the global `g_packet` variable
+4. Apply `NetworkPacket` to the global `g_packet`: go to it in the Listing, press T, and type the name. It's the struct itself, not a pointer, so no `*`
 5. Go back to `fill_global_packet` — the decompiler should now show field names
-6. Apply `NetworkPacket *` to the first parameter of `create_heap_packet`
+6. In `create_heap_packet`, find the variable that receives the result of `malloc`. Retype it (Ctrl-L) to `NetworkPacket *`. This one is a pointer
 7. Watch the function transform from offset soup to readable struct access
 
 **Phase 3 — Route Table and Arrays**:
-1. Create a `RouteEntry` struct (figure out the fields from the decompiler offsets)
+1. Create a `RouteEntry` struct. Get the total size from the stride. For the fields, combine the offsets in `lookup_route` with what the function that prints the table does with each one
 2. Apply it to the global `g_route_table` as an array: `RouteEntry[4]`
 3. Navigate to `lookup_route` — does the decompiler show array indexing with field names now?
 4. Create an enum `Protocol` with values TCP=6, UDP=17, ICMP=1
@@ -198,8 +204,8 @@ Import `network_structs` and analyze with defaults. The exercise has three phase
 
 - In `fill_global_packet`, the offsets to the `src.ip` and `dst.ip` fields differ by 8 bytes. But `Endpoint` only has a 4-byte `ip` and a 2-byte `port` — where do the extra 2 bytes come from?
 - Why does `create_heap_packet` access fields differently (using `->`) than `fill_stack_packet` (using `.`)? How does this look in the assembly — is there an actual difference?
-- In `lookup_route`, what's the multiplication constant in the loop? What does it tell you about `sizeof(RouteEntry)`?
-- When you applied the struct to `create_heap_packet`, did Ghidra automatically figure out the struct for `print_packet` too? Why or why not?
+- In `lookup_route`, how is the loop index scaled? What does it tell you about `sizeof(RouteEntry)`?
+- When you applied the struct in `create_heap_packet`, did Ghidra work out the parameter type of `print_packet` too? Why or why not?
 - If you were analyzing a real binary with no source code, how would you determine the size and layout of an unknown struct? What clues would you look for?
 
 ## Further Reading

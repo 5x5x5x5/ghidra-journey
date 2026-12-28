@@ -28,14 +28,16 @@ XREF[3]:   main:00401234(c), init_server:004013a0(c), ...
 The `(c)` means "call reference" — this function is called from those addresses. Other codes:
 - `(c)` — call reference
 - `(j)` — jump reference (branch target)
-- `(*)` — data read reference
-- `(w)` — data write reference
+- `(R)` — data read
+- `(W)` — data write
+- `(*)` — the address itself is used, without a read or write at that spot. You'll see this when code loads a pointer to a string, or when a table stores a function's address
+- `(T)` — thunk reference (a stub that forwards to this function)
 
-Click any XREF to jump to the referring location.
+Double-click any XREF to jump to the referring location.
 
 ### The References Window
 
-For a comprehensive view, right-click any address and select **References > Show References To** (or **From**). This opens a table showing every reference, with columns for the source address, the type, and the referring function. You can sort and filter this table.
+For a comprehensive view, right-click any address and select **References > Show References To Address**. This opens a table showing every reference, with columns for the source address, the type, and the referring function. You can sort and filter this table.
 
 For functions with many callers, this table is more practical than reading the XREF annotations in the Listing. Double-click any row to navigate to that reference.
 
@@ -45,7 +47,7 @@ XREFs are the connective tissue of binary analysis. They answer questions like:
 - "I found a suspicious string. What code uses it?" → Follow the string's XREF
 - "I found a crypto function. What calls it?" → Check References To
 - "This function takes a config struct. Where is the struct initialized?" → Check References To the struct's address
-- "Does any code write to this global variable?" → Check for `(w)` references
+- "Does any code write to this global variable?" → Check for `(W)` references
 
 Strings and imported function names are the two best starting points for XREF-driven analysis. Start from what you recognize, follow the references, and the binary's structure reveals itself.
 
@@ -73,8 +75,9 @@ Look for patterns:
 You used the Function Graph briefly in Module 3. Now use it more deliberately.
 
 Each node is a **basic block** — a straight-line sequence of instructions with one entry point and one exit point. The edges show control flow:
-- Green or blue edges → unconditional jumps
-- Conditional edges → branches (often colored differently for taken vs. not-taken)
+- Green → conditional branch taken
+- Red → conditional branch not taken (fall through to the next instruction)
+- Blue → unconditional jump
 
 ### What to Look For
 
@@ -88,11 +91,11 @@ Each node is a **basic block** — a straight-line sequence of instructions with
 In dynamically linked binaries, Ghidra shows **thunk functions** for each imported library function. A thunk is a tiny wrapper that jumps through the PLT/GOT to the actual library code:
 
 ```
-thunk_printf:
-    JMP qword ptr [GOT_printf]
+printf:
+    JMP qword ptr [->printf]    ; jump through the GOT entry
 ```
 
-Thunks appear in the Symbol Tree under the main function name. When you see `CALL thunk_printf`, it's just calling `printf` through the PLT indirection. For analysis purposes, treat thunks as the library functions they wrap.
+A thunk takes the name of the function it forwards to, so the Listing shows a plain `CALL printf`. For analysis purposes, treat thunks as the library functions they wrap. They do matter once you start scripting: the calls point at the thunk, not at the library function, so a script that asks "who calls the real `printf`?" finds only the thunk (Module 9 deals with this).
 
 ## Search Techniques
 
@@ -109,7 +112,7 @@ Specifically searches for ASCII or Unicode strings. More targeted than Memory se
 
 ### Search > For Direct References
 
-Find all places that reference a specific address. This is the programmatic version of reading XREF annotations.
+Searches memory for bytes that *could* be a pointer to the selected address. This isn't a list of known references: for that, use References > Show References To Address. It's for finding references Ghidra **missed**, such as a table of pointers that nobody has marked as data. Expect some hits that are only coincidences.
 
 ### Search > For Instruction Patterns
 
@@ -154,13 +157,13 @@ Import **only `mini_server_stripped`** first. Analyze with defaults. Your goal i
 **Task 4 — XREF analysis**:
 1. Find the logging function from Task 3. Check its References To — how many functions call it?
 2. Identify whether there are wrapper functions (functions that call the logger with a fixed first argument like "INFO" or "ERROR")
-3. Find a global variable that gets incremented in multiple places — check its `(w)` references. What does it count?
+3. In the function that produces the "Connection limit reached" warning, two global variables are incremented when a connection is accepted. Follow the XREFs of each. One of them also goes down somewhere, and the other never does. What does each one count?
 
 **Task 5 — Function Graph analysis**:
 1. Find the request dispatcher (the function with string comparisons for `/status`, `/echo/`). Open its Function Graph
 2. How many basic blocks does it have?
 3. Identify the if/else chain — each path returns a different function pointer
-4. Find the function that processes a request and calls the handler through a pointer. In the Listing, you'll see `CALL RAX` (or similar) — an indirect call. Can you tell what functions might be called through this pointer?
+4. Find the function that processes a request and calls the handler through a pointer. In the Listing, you'll see a `CALL` through a register, such as `CALL R8`, instead of a function name — an indirect call. Can you tell what functions might be called through this pointer?
 
 **Task 6 — Verify your work**:
 1. Now import `mini_server` (the unstripped version) into the same project

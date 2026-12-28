@@ -79,7 +79,7 @@ void fill_stack_packet(void) {
     pkt.protocol = PROTO_TCP;
     pkt.flags    = 0x12;  /* SYN-ACK */
     pkt.payload_len = 11;
-    strncpy(pkt.payload, "TLS ClientHi", MAX_PAYLOAD - 1);
+    strncpy(pkt.payload, "ClientHello", MAX_PAYLOAD - 1);
 
     printf("Stack packet: %u:%u -> %u:%u proto=%u len=%u\n",
            pkt.src.ip, pkt.src.port,

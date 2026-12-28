@@ -53,11 +53,15 @@ Press **G** to open the Go To dialog. You can enter:
 - A symbol name: `main`
 - A label: `LAB_00401050`
 
-This is faster than scrolling when you know exactly where you want to be. The dialog supports partial matching — typing `validate` will offer `validate_input` as a completion.
+This is faster than scrolling when you know exactly where you want to be. If you only remember part of a name, use wildcards: `validate*` finds `validate_input`, and `*_input` does too. If several names match, Ghidra lists them.
 
-### The Navigation Bar
+### The Overview Bar
 
-The narrow colored bar along the right edge of the Listing is a minimap of the binary's address space. The colors indicate what Ghidra thinks each region contains (code, data, undefined). Click anywhere on this bar to jump to that portion of the binary. It's useful for getting a sense of how the binary is laid out — where the code starts and ends, where data lives.
+Ghidra can show a minimap of the whole binary next to the Listing's scroll bar. It's off by default. Open the drop-down on the **Overview** button in the Listing's toolbar and pick one:
+- **Show Overview** colors each region by what Ghidra thinks it is: functions, data, undefined bytes
+- **Show Entropy** colors by how random the bytes are. Compressed and encrypted data stands out, which is a quick test for packing
+
+Click anywhere on the bar to jump to that part of the binary.
 
 ### Search
 
@@ -65,7 +69,7 @@ Two search modes are essential:
 
 **Search > Memory** (S): Searches for bytes, strings, or patterns across the binary's memory. Use this to find a specific string you saw in the `strings` output during recon.
 
-**Search > For Matching Instructions**: Searches for assembly patterns. If you see a suspicious instruction sequence in one place, you can search for it elsewhere in the binary.
+**Search > For Matching Instructions**: Select one or more instructions in the Listing, then use this to find the same sequence elsewhere in the binary. You choose whether the operands have to match too.
 
 ## Essential Hotkeys
 
@@ -75,15 +79,16 @@ These are the actions you'll perform hundreds of times per analysis session. Eac
 |-----|--------|-------------|
 | G | Go to address/label | Jump to a known location |
 | L | Rename | Give a function or variable a meaningful name |
-| ; | End-of-line comment | Leave notes as you analyze |
-| / | Plate comment | Add a multi-line comment block before a function or block |
-| Ctrl-L | Retype | Change a variable's data type |
+| ; | Comment | Leave notes as you analyze (opens on the end-of-line tab) |
+| Ctrl-L | Retype | Change a variable's data type in the Decompiler |
 | T | Set data type | Change the type of a data item in the Listing |
 | D | Disassemble | Tell Ghidra to treat bytes as code |
 | C | Clear code | Undo a disassembly (revert to undefined bytes) |
-| P | Create function | Tell Ghidra "this address is the start of a function" |
+| F | Create function | Tell Ghidra "this address is the start of a function" |
 | Alt-Left | Navigate back | Return to where you were |
 | Alt-Right | Navigate forward | Move forward through navigation history |
+
+Plate comments, the boxed comments above a function, have no hotkey by default. Right-click and choose Comments > Set Plate Comment.
 
 You don't need to memorize all of these now. The ones that matter most for this module are **G**, **L**, **;**, and **Alt-Left**.
 
@@ -91,7 +96,7 @@ You don't need to memorize all of these now. The ones that matter most for this 
 
 Open it with Window > Defined Strings. This shows every string that Ghidra has identified in the binary — a more targeted version of running `strings` from the command line, because Ghidra also knows *where each string is referenced*.
 
-Click any string in this window, and the Listing jumps to its location in the binary. From there, look at the **XREF** (cross-reference) annotations — these tell you which functions reference this string. Click an XREF to jump directly to the referencing code.
+Double-click any string in this window, and the Listing jumps to its location in the binary. From there, look at the **XREF** (cross-reference) annotations — these tell you which functions reference this string. Double-click an XREF to jump directly to the referencing code.
 
 This is one of the most effective ways to navigate an unfamiliar binary: find an interesting string ("error", "password", "config"), follow its XREF, and you've found the code that uses it. You practiced this in Module 0. In this module, you'll use it more deliberately.
 
@@ -110,11 +115,11 @@ You can still rename, comment, and retype inside the graph view — all the same
 
 ## Customizing the Listing Display
 
-The Listing is highly configurable through the **Browser Field Formatter** (Edit > Tool Options > Listing Fields). Two recommendations for beginners:
+Two changes are worth making early:
 
-**Enable Cursor Text Highlight**: Go to Edit > Tool Options > Listing Fields > Cursor Text Highlight. Set the mouse button to **LEFT**. Now, when you click on any token in the Listing (a register, an address, a label), all occurrences of that token are highlighted throughout the visible Listing. This makes it easy to track where a register is defined and used.
+**Enable Cursor Text Highlight**: Go to Edit > Tool Options > Listing Fields > Cursor Text Highlight. Set **Mouse Button To Activate** to **LEFT** (the default is the middle button). Now, when you click on any token in the Listing (a register, an address, a label), all occurrences of that token are highlighted throughout the visible Listing. This makes it easy to track where a register is defined and used.
 
-**Adjust field widths**: If the Listing feels cramped, open Edit > Tool Options > Listing Fields and adjust the widths of the Address, Bytes, and Mnemonic fields. A common setup is to hide the raw bytes column to give more room to the mnemonics and operands.
+**Adjust the columns**: If the Listing feels cramped, click the **Edit the Listing fields** button in its toolbar. This opens the **Browser Field Formatter**, a layout strip above the Listing. Drag the edge of a field to resize it, or right-click a field to disable it. A common setup is to disable the Bytes field to give more room to the mnemonics and operands. Click the button again when you're done.
 
 Experiment with the settings — you can always reset to defaults.
 
@@ -127,10 +132,14 @@ cd modules/03-first-contact/exercises/
 make
 ```
 
-This compiles `call_chain.c`, a program that processes a list of comma-separated integers through a pipeline of functions:
+This compiles `call_chain.c`, a program that processes a list of comma-separated integers through a pipeline of functions. `main` calls each stage in turn:
 
 ```
-main → validate_input → parse_data → transform → output_result → cleanup
+main ─┬─> validate_input
+      ├─> parse_data
+      ├─> transform
+      ├─> output_result
+      └─> cleanup
 ```
 
 Each function has a distinct shape: string validation, number parsing, arithmetic in a loop, conditional output formatting, and resource cleanup. This gives you six different functions to navigate between, each with recognizable decompiler output.
@@ -139,20 +148,20 @@ Each function has a distinct shape: string validation, number parsing, arithmeti
 
 Import `call_chain` into your project and analyze with defaults. Then complete each task below using only the Ghidra interface.
 
-**Task 1 — Follow the call chain**:
+**Task 1 — Follow the pipeline**:
 1. Find `main` in the Symbol Tree
 2. In the Listing, locate the `CALL` to `validate_input` — double-click the label to navigate there
 3. Read the Decompiler output for `validate_input` — can you see the length check and character-by-character loop?
 4. Use Alt-Left to return to `main`
-5. Follow the next call: `parse_data`. Then `transform`. Then `output_result`. Then `cleanup`.
+5. Do the same for `parse_data`, `transform`, `output_result`, and `cleanup`, coming back to `main` each time
 6. At each stop, glance at the Decompiler and note what the function does
 
 **Task 2 — Navigate by string**:
 1. Open Window > Defined Strings
 2. Find the string `"Data Pipeline v1.0"` (or the banner text)
-3. Click it — the Listing jumps to the string in the `.rodata` section
+3. Double-click it — the Listing jumps to the string in the `.rodata` section
 4. Look at the XREF annotation. Which function references this string?
-5. Click the XREF to jump to the code that prints the banner
+5. Double-click the XREF to jump to the code that prints the banner
 6. Find another string: `"Parse error near:"` — follow its XREF. You should end up inside `parse_data`
 
 **Task 3 — Function Graph**:
@@ -166,8 +175,8 @@ Import `call_chain` into your project and analyze with defaults. Then complete e
 1. Navigate to `validate_input`
 2. Press L to rename any Ghidra-generated variable name (like `param_1`) to something meaningful (like `input_str`)
 3. Press ; on the line that checks string length and add a comment: "Rejects input longer than 64 chars"
-4. Press / on the first line of `transform` and add a plate comment describing what the function does
-5. Go back to `main`. Notice that the function call in `main` still shows the old name — rename it from the Symbol Tree or from the Listing, and the new name propagates everywhere
+4. Go to the first line of `transform`, right-click, and choose Comments > Set Plate Comment. Describe what the function does
+5. Rename a whole function: put the cursor on the name `transform` at the top of the function, press L, and call it `sum_with_rules` or something better. Go back to `main`. The call there already shows the new name, because a function has one name and every reference to it uses that name
 
 **Task 5 — Explore the Symbol Tree**:
 1. Expand the **Functions** folder in the Symbol Tree. How many functions does Ghidra show?
@@ -177,10 +186,10 @@ Import `call_chain` into your project and analyze with defaults. Then complete e
 
 ### Check Your Understanding
 
-- You followed six function calls. Without looking at the source code, can you describe what each function does based solely on what you saw in the Decompiler?
+- You followed five function calls. Without looking at the source code, can you describe what each function does based solely on what you saw in the Decompiler?
 - When you renamed a variable in `validate_input`, did the Decompiler in `main` change? Why or why not? (Hint: variable scope.)
 - In the Function Graph for `transform`, how does the graph structure correspond to the loop and the if/else in the source? Can you identify which edge is the "loop back" edge?
-- What is the difference between an **end-of-line comment** (`;`) and a **plate comment** (`/`)? When would you use each?
+- What is the difference between an **end-of-line comment** and a **plate comment**? When would you use each?
 - You found `"Parse error near:"` via Defined Strings and traced it to `parse_data`. How would this technique help with an unknown binary where you have no source code?
 
 ## Further Reading

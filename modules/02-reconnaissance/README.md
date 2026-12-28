@@ -4,11 +4,11 @@
 
 Professional analysts don't start by opening a binary in a disassembler. They start by asking: *what is this thing?* Is it a Linux executable or a Windows DLL? Is it 32-bit or 64-bit? Is it stripped? Statically linked? Packed? The answers to these questions shape your entire analysis strategy — and you can get them all in seconds from the command line, before Ghidra ever touches the file.
 
-This matters for malware analysis especially. A packed binary needs unpacking before Ghidra can do anything useful. A statically linked binary will have thousands of library functions mixed in with the malware's own code. A stripped binary has no function names — you'll need to find `main` yourself. Knowing these things *up front* saves hours of confusion.
+This matters for malware analysis especially. A packed binary needs unpacking before Ghidra can do anything useful. A statically linked binary will have hundreds or thousands of library functions mixed in with the malware's own code. A stripped binary has no function names — you'll need to find `main` yourself. Knowing these things *up front* saves hours of confusion.
 
 ## The Reconnaissance Toolkit
 
-Every tool below ships with a standard Linux install. No downloads needed.
+`file` and `ldd` are on nearly every Linux system. The rest come from the `binutils` package, which you already have if you installed GCC.
 
 ### file — What Am I Looking At?
 
@@ -122,9 +122,9 @@ This distinction has a major impact on what you see in Ghidra.
 
 **Dynamically linked** binaries (the default) reference external libraries that are loaded at runtime. The binary contains a small stub for each external function (in the `.plt` section) that redirects through the `.got` to the actual library code. Ghidra labels these stubs with the library function names, giving you helpful labels like `printf`, `malloc`, `strlen` throughout the disassembly.
 
-**Statically linked** binaries include all library code directly in the executable. The binary is self-contained — no external dependencies. But this means the binary contains the *entire implementation* of `printf`, `malloc`, memory allocation internals, string functions, and everything else from libc. A small program that would be 20KB dynamically linked becomes 800KB+ statically linked, with hundreds of additional functions.
+**Statically linked** binaries include all library code directly in the executable. The binary is self-contained — no external dependencies. But this means the binary contains the *entire implementation* of `printf`, `malloc`, memory allocation internals, string functions, and everything else from libc. This module's example is about 16KB dynamically linked and about 800KB statically linked, with around a thousand extra functions.
 
-In Ghidra, a statically linked binary is harder to navigate because your program's code is intermixed with library code. Ghidra's Function ID (FidDb) feature can automatically identify and label many standard library functions, but it's not perfect. Recognizing library code versus program code is a skill you'll develop over time.
+In Ghidra, a statically linked binary is harder to navigate because your program's code is intermixed with library code. Ghidra's Function ID feature can recognize library functions by their fingerprint, but only if it has a database for that library. The databases it ships with cover Microsoft's Visual Studio runtimes, not glibc, so on a stripped static Linux binary you'll see `FUN_` names everywhere until you build your own (Module 10). Recognizing library code versus program code is a skill you'll develop over time.
 
 ## What Stripping Removes (and What It Doesn't)
 
@@ -152,14 +152,14 @@ This compiles `recon_target.c` four ways:
 
 | Binary | Linking | Stripped? | What it simulates |
 |--------|---------|-----------|-------------------|
-| `target_default` | Dynamic | No | Development build with full debug info |
+| `target_default` | Dynamic | No | Development build with function names |
 | `target_static` | Static | No | Self-contained deployment |
 | `target_stripped` | Dynamic | Yes | Release build |
 | `target_bare` | Static | Yes | Worst case — like real malware |
 
 ### What to Do
 
-Run each reconnaissance tool on all four binaries and record the output. A table like this works well:
+Run each reconnaissance tool on all four binaries and record what you see. A table with one row per binary and one column per tool works well.
 
 **Step 1 — file**:
 ```bash
@@ -199,7 +199,7 @@ What libraries does the dynamic build depend on? What does `ldd` say about the s
 
 **Step 6 — Load all four into Ghidra**:
 Import all four into your Ghidra project and analyze with defaults. For each binary, check:
-- How many functions did Ghidra identify? (look at the Functions folder in the Symbol Tree)
+- How many functions did Ghidra identify? (open Window > Functions; expect around 50 for the dynamic builds and hundreds more for the static ones)
 - Can you find `main` by name in the Symbol Tree?
 - Can you find the version string in Defined Strings (Window > Defined Strings)?
 - For the stripped builds: can you still locate the function that prints the banner by following the string's cross-reference?

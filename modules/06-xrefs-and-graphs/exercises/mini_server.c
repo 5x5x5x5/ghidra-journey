@@ -30,7 +30,8 @@
 
 /* --- Global state --- */
 
-int g_connection_count = 0;
+int g_connection_count = 0;   /* currently open */
+int g_total_accepted = 0;     /* ever accepted; also the source of IDs */
 int g_request_count = 0;
 int g_verbose = 0;
 
@@ -88,7 +89,7 @@ int accept_connection(const char *addr) {
         return -1;
     }
 
-    g_connections[slot].id = g_connection_count + 1;
+    g_connections[slot].id = ++g_total_accepted;
     g_connections[slot].active = 1;
     strncpy(g_connections[slot].client_addr, addr, 31);
     g_connections[slot].client_addr[31] = '\0';
@@ -200,7 +201,8 @@ void print_banner(void) {
 
 void print_stats(void) {
     printf("\n--- Server Statistics ---\n");
-    printf("Total connections: %d\n", g_connection_count);
+    printf("Total connections: %d\n", g_total_accepted);
+    printf("Currently open: %d\n", g_connection_count);
     printf("Total requests served: %d\n", g_request_count);
     printf("Active connections:\n");
     int active = 0;

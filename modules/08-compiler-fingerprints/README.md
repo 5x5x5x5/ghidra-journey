@@ -2,9 +2,9 @@
 
 ## Why This Matters
 
-When you stare at a disassembly and think "this code makes no sense," the problem often isn't the programmer's logic — it's the compiler's transformation of that logic. Compilers at higher optimization levels produce code that looks nothing like the source. A simple `n % 7` becomes a multiplication by `0x2492492492492493` followed by shifts. A three-line function vanishes entirely, its body inlined into every caller. A switch statement turns into a computed jump through a table of addresses.
+When you stare at a disassembly and think "this code makes no sense," the problem often isn't the programmer's logic — it's the compiler's transformation of that logic. Compilers produce code that looks nothing like the source, sometimes even with optimization off. A simple `n % 7` becomes a multiplication by `0x92492493` followed by shifts. A one-line function vanishes entirely, its body inlined into every caller. A switch statement turns into a computed jump through a table.
 
-None of this is malicious obfuscation. It's just the compiler doing its job — making code faster. But if you don't recognize these patterns, you'll spend hours reverse engineering what is actually `standard library code` or `compiler optimization artifacts` rather than the author's logic.
+None of this is malicious obfuscation. It's just the compiler doing its job — making code faster. But if you don't recognize these patterns, you'll spend hours reverse engineering the compiler's work instead of the author's logic.
 
 This module teaches you to see through the compiler's transformations to the original intent.
 
@@ -18,76 +18,111 @@ This is a fundamental skill. Every stripped Linux ELF binary follows the same st
 
 In the disassembly of `_start`:
 ```
-LEA  RDI, [main_address]    ; first argument = pointer to main
-CALL __libc_start_main
+LEA  RDI, [FUN_00101515]                ; first argument = pointer to main
+CALL qword ptr [->__libc_start_main]
 ```
 
-Ghidra labels the entry point as `entry`. Navigate there, look at the first `LEA` before the `CALL __libc_start_main`, and the address loaded into RDI is `main`. Navigate to it and rename it.
+Ghidra labels the entry point as `entry` (or `_start`, if the symbols are still there). Navigate there, look at the first `LEA` before the `CALL __libc_start_main`, and the address loaded into RDI is `main`. Navigate to it and rename it.
 
 This technique works for any ELF binary compiled with GCC or Clang against glibc. It can fail for:
-- Statically linked binaries where `__libc_start_main` is inlined
+- Stripped static binaries, where the call goes to an unnamed `FUN_` instead of `__libc_start_main`. The shape is the same, though, so look for the first argument (RDI) of the one call `entry` makes
 - Go, Rust, or other language runtimes with different startup sequences
 - Binaries that use a custom entry point
 
+## Which Compiler Was It?
+
+Before you start guessing from code patterns, ask the binary. GCC and Clang both write their version into a `.comment` section, and plain `strip` leaves it there:
+
+```bash
+readelf -p .comment artifacts_O2
+# GCC: (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+```
+
+A Clang build on Ubuntu shows two lines, one for Clang and one for GCC, because the startup files it links in were compiled by GCC. The section is easy to remove or fake, so treat it as a lead, not as proof. Other quick tells: a `.gopclntab` section means Go, and `.rs` file paths in the strings mean Rust.
+
+Knowing the compiler pays off directly. You can compile a small test with the same version and flags, and compare the result with what you're looking at.
+
 ## Optimization Level Effects
+
+It's tempting to think that `-O0` is a literal translation of the source and that the strange patterns only show up at `-O2`. That's not how GCC works. Several of its tricks are cheaper to always do than to turn off, so you'll meet them at every level.
 
 ### Switch Statements
 
-The same switch compiles differently at each level:
+What a switch turns into depends more on its case values than on the optimization level.
 
-**-O0**: A series of `CMP` + `JE` comparisons — checking each case one by one. Simple to read but slow.
+**Dense cases** (0, 1, 2, 3, ...) become a **jump table**. The compiler stores one table entry per case and uses the switch value as an index. GCC does this even at `-O0`. In a position-independent executable, which is the default on current Linux distributions, the entries are 4-byte *offsets* that get added to the table's own address:
 
-**-O1**: A **jump table** — the compiler creates an array of addresses, one per case, and uses the switch value as an index: `JMP [table + value * 8]`. Fast for dense, consecutive cases. In Ghidra, you'll see the table in the Listing as a sequence of address values.
+```
+CMP    dword ptr [RBP + local_c], 0x6      ; bounds check: 7 cases, 0 to 6
+JA     default
+...
+LEA    RDX, [RAX*0x4]                      ; index * 4
+LEA    RAX, [switchdataD_00102048]         ; address of the table
+MOV    EAX, dword ptr [RDX + RAX*0x1]      ; load the offset for this case
+CDQE
+LEA    RDX, [switchdataD_00102048]
+ADD    RAX, RDX                            ; table address + offset = target
+JMP    RAX
+```
 
-**-O2/-O3**: Sometimes a **binary search** pattern for sparse cases, or the same jump table with additional bounds checking optimized away.
+In a non-PIE binary the table holds full 8-byte addresses, and the whole thing shrinks to one instruction: `JMP qword ptr [RAX*0x8 + table]`. In both cases, Ghidra recognizes the pattern, labels the pieces `switchD_...` and `switchdataD_...`, and prints a normal `switch` in the decompiler.
 
-When you see `JMP` through a computed address (like `JMP qword ptr [RAX*8 + table_address]`), you're almost certainly looking at a switch statement.
+**Sparse cases** (200, 301, 404, ...) would make a table that's mostly holes, so the compiler uses comparisons instead. With optimization on, they form a **compare tree**: test a middle value, go left or right, repeat. It's a binary search written out as jumps. At `-O0`, GCC is less clever and works through the values in order, starting from the largest. The decompiler shows this one as nested `if` statements, because the original `switch` can't be told apart from hand-written comparisons.
+
+**Cases that only pick a value** can lose their jumps altogether. If every case just returns a constant, GCC at `-O2` may store the results in an array (named `CSWTCH` if symbols are present) and index into it.
 
 ### Ternary and Conditional Moves
 
-At `-O0`, a ternary (`result = (x < 0) ? -x : x`) compiles as a branch:
+A simple choice between two values can compile to a branch or to a **conditional move** (`CMOV`), which picks a value without jumping. Here's `result = (value < lo) ? lo : value`:
+
 ```
-CMP  EDI, 0
-JGE  positive
-NEG  EAX
-JMP  done
-positive:
-...
+MOV    EDX, dword ptr [RBP + value]
+MOV    EAX, dword ptr [RBP + lo]
+CMP    EDX, EAX
+CMOVGE EAX, EDX      ; if value >= lo, take value; otherwise keep lo
 ```
 
-At `-O1` and above, the compiler often uses a **conditional move** (`CMOV`) instead:
+And here's the same thing written as `if (value < lo) value = lo;` at `-O0`:
+
 ```
-MOV  EAX, EDI
-NEG  ECX         ; compute the alternative
-CMOVL EAX, ECX  ; select based on condition, no branch
+MOV    EAX, dword ptr [RBP + value]
+CMP    EAX, dword ptr [RBP + lo]
+JGE    skip          ; if value >= lo, leave it alone
+MOV    EAX, dword ptr [RBP + lo]
+MOV    dword ptr [RBP + value], EAX
+skip:
 ```
 
-`CMOV` avoids branch misprediction and produces straight-line code. In the decompiler, both versions look similar, but in the Listing the `-O1` version has no jumps.
+GCC uses `CMOV` for simple ternaries even at `-O0`. The `if` version gets a real branch at `-O0` and turns into `CMOV` from `-O1` up. In the decompiler, both appear as an `if`, so you can't tell from the decompiler alone whether the code really branches.
 
 ### Modulo by Constant: The Magic Multiply
 
-This is one of the most confusing patterns for beginners. At `-O0`, `n % 7` uses a `DIV` or `IDIV` instruction — straightforward but slow.
+This is one of the most confusing patterns for beginners. You'd expect `n % 7` to use the `IDIV` instruction. But division is slow, and when the divisor is a constant the compiler can multiply by a precomputed **magic constant** and shift instead. GCC does this at every level, `-O0` included:
 
-At `-O1` and above, the compiler replaces division with multiplication by a **magic constant** followed by shifts:
 ```
-MOV    EAX, EDI
-IMUL   RAX, RAX, 0x92492493   ; magic constant for divide-by-7
-SHR    RAX, 32
-ADD    EAX, EDI
-SHR    EAX, 2
+MOVSXD RDX, EAX                  ; n
+IMUL   RDX, RDX, -0x6db6db6d     ; magic constant for divide-by-7
+SHR    RDX, 0x20                 ; keep the high half
+ADD    EDX, EAX
+MOV    ECX, EDX
+SAR    ECX, 0x2                  ; ...and after a sign correction, n / 7
 ```
 
-This is mathematically equivalent to dividing by 7 but uses the CPU's fast multiply unit instead of the slow divide unit. The magic constant is derived from the formula `(2^N + d - 1) / d` where `d` is the divisor.
+After that comes the modulo part: multiply the quotient by 7 (as `x*8 - x`, using `SHL` and `SUB`) and subtract it from `n`.
 
-You don't need to derive the constant yourself. Just recognize the pattern: `IMUL` with a large constant followed by shifts = division or modulo by a constant. The constant tells you the divisor, but the exact math is complex. In practice, compile the same operation yourself and compare.
+The constant is roughly 2^34 / 7, scaled so that the multiplication and shift come out to a division. Most references write it as `0x92492493`. Ghidra shows `-0x6db6db6d`, which is the same 32 bits read as a signed number. Keep that in mind when you search the web for a constant from the Listing.
+
+You don't need to derive the constant yourself. Just recognize the pattern: `IMUL` with a large, odd-looking constant followed by shifts = division or modulo by a constant. The decompiler usually undoes it for you and prints `% 7`. When it doesn't, compile the same operation yourself and compare.
+
+If the divisor is a **variable**, there's nothing to precompute, and you'll see a real `IDIV` at every level.
 
 ### Function Inlining
 
 At `-O0`, every function call produces a `CALL` instruction. At `-O1` and above, the compiler may **inline** small functions — copying their body directly into the caller instead of generating a call.
 
-In the exercise, `square(x)` is a one-line function. At `-O0`, `sum_of_squares` makes three `CALL square` instructions. At `-O2`, the calls disappear entirely — the multiplications are done inline. The function `square` may not even exist in the binary anymore.
+In the exercise, `square(x)` is a one-line function. At `-O0`, `sum_of_squares` makes three `CALL square` instructions. From `-O1` up, the calls disappear and the multiplications are done inline. Because `square` is `static`, no other file can need it, so the compiler drops the standalone copy as well. (Without `static`, the copy would stay in the binary with nobody calling it. You saw both cases in Module 1.)
 
-This means: a function you expected to find might not be there. If you wrote `square` and can't find it in the Symbol Tree, it was probably inlined. Check the callers — the function's body will be embedded directly.
+This means: a function you expected to find might not be there. Check the callers — the function's body will be embedded directly.
 
 ### Loop Invariant Hoisting
 
@@ -106,7 +141,7 @@ for (i = 0; i < count; i++)
     total += arr[i] * temp;
 ```
 
-In the disassembly, you'll see the multiply happen once before the loop, with the result stored in a register that the loop body uses. This is harmless but can make the loop body look simpler than expected.
+In the disassembly, you'll see the multiply happen once before the loop, with the result stored in a register that the loop body uses. The decompiler may show the original form anyway, `arr[i] * multiplier * base`, because it simplifies expressions back together. The Listing is where you can see what really happens on each pass.
 
 ## C++ Artifacts
 
@@ -141,13 +176,11 @@ C++ binaries with RTTI enabled contain type descriptor structures that Ghidra ca
 
 ## Function ID (FidDb)
 
-When you load a statically linked binary, Ghidra shows hundreds of functions with generic names (`FUN_00401000`, etc.). Many of these are standard library functions. Ghidra's **Function ID** system identifies library functions by matching their instruction patterns against a database of known function signatures.
+When you load a stripped, statically linked binary, Ghidra shows hundreds of functions with generic names (`FUN_00401000`, etc.). Most of these are standard library functions. Ghidra's **Function ID** system identifies them by hashing their instructions and looking the hash up in a database of known functions.
 
-Function ID runs automatically during analysis. When it matches a function, it assigns the library name. You can check the results in the Symbol Tree — functions labeled with standard names (`printf`, `malloc`, `strlen`) were identified by FidDb.
+Function ID runs automatically during analysis, and when it finds a match, it assigns the library name. The catch is in the databases. The ones that ship with Ghidra cover Microsoft's Visual Studio libraries. For a Windows program that's a big help. For `target_bare` from Module 2, it names nothing: Ghidra finds about 700 functions, and nearly all of them stay `FUN_`.
 
-For statically linked binaries where FidDb doesn't match everything, you can:
-1. Build a custom FidDb from the specific libc version used
-2. Use the headless analyzer (Module 10) to create and apply the database
+To get library names on Linux, you build a database yourself, from the same version of glibc the target was linked against. The `.comment` section is a good clue here too: `Ubuntu 13.3.0-6ubuntu2~24.04.2` points to Ubuntu 24.04, and each Ubuntu release ships one glibc version. Module 10 outlines the steps.
 
 ## Exercise: Optimization Archaeology
 
@@ -158,27 +191,29 @@ cd modules/08-compiler-fingerprints/exercises/
 make
 ```
 
-This compiles `compiler_artifacts.c` at four optimization levels: `-O0`, `-O1`, `-O2`, `-O3`.
+This compiles `compiler_artifacts.c` at four optimization levels: `-O0`, `-O1`, `-O2`, `-O3`. The tasks below describe what GCC 13 does. If your compiler disagrees, that's a finding, not a mistake.
 
 ### What to Do in Ghidra
 
 Import all four binaries and analyze with defaults. For each construct, compare the disassembly across optimization levels.
 
-**Task 1 — Switch Statement**:
-1. Find `day_name` in each binary
-2. At `-O0`: count the `CMP` + `JE` pairs. How many comparisons for 7 cases?
-3. At `-O1` or `-O2`: find the jump table. Look for `JMP [base + reg*8]`. Can you find the table data in the Listing?
-4. Does the `-O3` version differ from `-O2`?
+**Task 1 — Switch Statements**:
+1. Find `day_name` at `-O0`. Find the bounds check, the table lookup, and the `JMP RAX`
+2. Go to the table (`switchdataD_...`). Take the first entry, add it to the table's address, and check that you land on the code for `"Sunday"`. The entries are signed, and here they're negative, because the table comes after the code
+3. Find `status_text` at `-O0`. There's no table. Which value is compared first?
+4. Find `status_text` at `-O2`. A different value is compared first. Why is it a better choice?
 
 **Task 2 — Conditional Move**:
-1. Find `clamp` at `-O0`. Count the branches (CMP + conditional jump pairs)
-2. Find `clamp` at `-O2`. Look for `CMOV` instructions. How many branches remain?
-3. Compare the Function Graphs: `-O0` has multiple basic blocks, `-O2` may have fewer or even one
+1. Find `clamp` and `clamp_if` at `-O0`. They compute the same thing. Count the conditional jumps and the `CMOV` instructions in each
+2. Compare their Function Graphs. One of them is a single block
+3. Find both at `-O2`. Can you still tell which one was written with `if`?
+4. Look at both in the decompiler at `-O0`. Could you have answered question 1 from there?
 
 **Task 3 — Magic Multiply**:
-1. Find `classify_by_remainder` at `-O0`. Find the `IDIV` instruction
-2. Find the same function at `-O2`. Find the `IMUL` with the magic constant. What is the constant?
-3. Does the decompiler at `-O2` show `% 7` or does it show the magic multiplication? (The answer reveals how well Ghidra's decompiler recognizes this pattern)
+1. Find `classify_by_remainder` at `-O0`. Find the `IMUL` with the magic constant
+2. Find `remainder_by`. It also computes a remainder. Which instruction does it use, and why can't it use the trick?
+3. What does the decompiler show for `classify_by_remainder`? Do you see `% 7` or the multiplication?
+4. Look at `classify_by_remainder` at `-O2`. The comparisons are gone. Find the `CSWTCH` array and read the four values you know from the `-O0` version out of it
 
 **Task 4 — Inlining**:
 1. At `-O0`: find `square` in the Symbol Tree. Find `sum_of_squares` and verify it calls `square` three times
@@ -187,18 +222,18 @@ Import all four binaries and analyze with defaults. For each construct, compare 
 
 **Task 5 — Loop Invariant Hoisting**:
 1. Find `accumulate_scaled` at `-O0`. Inside the loop body, how many multiply instructions are there?
-2. At `-O2`: how many multiplies are inside the loop versus before it?
+2. At `-O2`: how many multiplies are inside the loop versus before it? Use the Listing, not the decompiler
+3. At `-O3` the loop looks completely different. The compiler processes several elements at once with vector instructions (the ones that use XMM registers). Find the vector loop and the plain loop that handles the leftovers
 
 **Task 6 — Function Count Comparison**:
-1. Count the total functions in each binary (check the Functions folder in the Symbol Tree)
-2. Which optimization level has the fewest functions? Why?
+1. Open Window > Functions in each binary and compare the counts
+2. Which function is missing from the optimized builds? (Only one of ours is gone.) Any other differences come from the library: the optimized builds call `__printf_chk` instead of `printf`, a hardened version that Ubuntu's GCC switches to when optimization is on
 
 ### Check Your Understanding
 
-- You see `IMUL RAX, RCX, 0x24924925` in a binary you're analyzing. What operation is this likely performing?
+- You see `IMUL RDX, RDX, 0x66666667` followed by shifts. What operation is this likely performing? How would you find out the divisor without doing the math?
 - A function you expected to find doesn't exist in the Symbol Tree. What happened to it?
-- You see `JMP [RAX*8 + 0x402000]` — what C construct likely generated this?
-- Why does the `-O2` binary have fewer functions than the `-O0` binary, even though the source code is identical?
+- You see `JMP qword ptr [RAX*0x8 + 0x402000]` — what C construct likely generated this? What does it tell you about whether the binary is position-independent?
 - In a stripped, statically linked binary, how would you distinguish the programmer's functions from the hundreds of library functions? What clues would you use?
 
 ## Further Reading
