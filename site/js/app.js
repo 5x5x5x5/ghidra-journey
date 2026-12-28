@@ -52,6 +52,10 @@
   // --- Cache for fetched markdown ---
   const cache = {};
 
+  // The module the reader is looking at (null on the landing page). A slow
+  // fetch checks this before rendering, so it can't overwrite a newer page.
+  let currentModule = null;
+
   // --- Theme ---
   function getStoredTheme() {
     return localStorage.getItem("ghidra-journey-theme") || "dark";
@@ -147,6 +151,7 @@
 
   // --- Fetch and render module ---
   function showLanding() {
+    currentModule = null;
     landing.style.display = "";
     moduleContent.style.display = "none";
     moduleNav.style.display = "none";
@@ -164,6 +169,7 @@
     }
 
     var mod = MODULES[idx];
+    currentModule = moduleId;
     landing.style.display = "none";
     moduleContent.style.display = "";
     setActiveNav(moduleId);
@@ -195,9 +201,10 @@
       })
       .then(function (md) {
         cache[moduleId] = md;
-        renderMarkdown(md);
+        if (currentModule === moduleId) renderMarkdown(md);
       })
       .catch(function (err) {
+        if (currentModule !== moduleId) return;
         moduleContent.innerHTML =
           '<div class="error-message">Failed to load module: ' +
           err.message +
