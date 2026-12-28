@@ -4,7 +4,7 @@
 // binary. Designed to be used with analyzeHeadless in import mode.
 //
 // Reports:
-//   - Function count
+//   - Function count (import stubs counted separately)
 //   - Calls to dangerous functions (strcpy, sprintf, gets, etc.)
 //   - Interesting strings (URLs, file paths, IP addresses)
 //
@@ -19,23 +19,21 @@
 // @category Module10
 
 import ghidra.app.script.GhidraScript;
-import ghidra.program.model.listing.Function;
-import ghidra.program.model.listing.FunctionIterator;
 import ghidra.program.model.listing.Data;
-import ghidra.program.model.listing.DataIterator;
-import ghidra.program.model.symbol.Symbol;
-import ghidra.program.model.symbol.SymbolIterator;
+import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.FunctionManager;
 import ghidra.program.model.symbol.Reference;
-import ghidra.program.model.symbol.ReferenceIterator;
+import ghidra.program.util.DefinedStringIterator;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
-import java.util.regex.Matcher;
 
 public class batch_audit extends GhidraScript {
 
-    private static final String[] DANGEROUS_FUNCS = {
-        "strcpy", "strcat", "sprintf", "gets", "scanf", "vsprintf"
-    };
+    private static final Set<String> DANGEROUS_FUNCS = Set.of(
+        "strcpy", "strcat", "sprintf", "vsprintf", "gets", "scanf");
 
     // Simple patterns for interesting strings
     private static final Pattern URL_PATTERN =
@@ -53,105 +51,82 @@ public class batch_audit extends GhidraScript {
         println("AUDIT: " + progName);
         println("========================================");
 
-        // 1. Function count
-        int funcCount = currentProgram.getFunctionManager().getFunctionCount();
-        println("Functions identified: " + funcCount);
+        FunctionManager funcMgr = currentProgram.getFunctionManager();
 
-        // 2. Check for dangerous function calls
-        println("");
-        println("--- Dangerous Function Calls ---");
-        int dangerCount = 0;
+        // 1. Count functions, keeping import stubs (thunks) separate, and
+        // 2. collect calls to dangerous functions along the way.
+        int funcCount = 0;
+        int thunkCount = 0;
+        List<String> dangerousCalls = new ArrayList<>();
 
-        for (String name : DANGEROUS_FUNCS) {
-            if (monitor.isCancelled()) return;
+        for (Function func : funcMgr.getFunctions(true)) {
+            monitor.checkCancelled();
 
-            SymbolIterator symbols =
-                currentProgram.getSymbolTable().getSymbols(name);
+            if (func.isThunk()) {
+                thunkCount++;
+            } else {
+                funcCount++;
+            }
 
-            while (symbols.hasNext()) {
-                Symbol sym = symbols.next();
-                ReferenceIterator refs =
-                    currentProgram.getReferenceManager()
-                        .getReferencesTo(sym.getAddress());
+            // glibc redirects scanf to __isoc99_scanf or __isoc23_scanf
+            String name = func.getName().replaceFirst("^__isoc\\d+_", "");
+            if (!DANGEROUS_FUNCS.contains(name)) {
+                continue;
+            }
 
-                while (refs.hasNext()) {
-                    Reference ref = refs.next();
-                    if (ref.getReferenceType().isCall()) {
-                        Function caller =
-                            currentProgram.getFunctionManager()
-                                .getFunctionContaining(ref.getFromAddress());
-                        String callerName = (caller != null)
-                            ? caller.getName() : "???";
-                        println(String.format("  [!] %s() called from %s @ %s",
-                                name, callerName, ref.getFromAddress()));
-                        dangerCount++;
-                    }
+            for (Reference ref : getReferencesTo(func.getEntryPoint())) {
+                Function caller =
+                    funcMgr.getFunctionContaining(ref.getFromAddress());
+                if (!ref.getReferenceType().isCall() ||
+                    (caller != null && caller.isThunk())) {
+                    continue;
                 }
+                dangerousCalls.add(String.format("  [!] %s() called from %s @ %s",
+                    name, (caller != null) ? caller.getName() : "???",
+                    ref.getFromAddress()));
             }
         }
 
-        if (dangerCount == 0) {
-            println("  (none found)");
-        } else {
-            println(String.format("  Total: %d dangerous call(s)", dangerCount));
-        }
+        println("Functions identified: " + funcCount +
+            " (plus " + thunkCount + " thunks)");
+
+        println("");
+        println("--- Dangerous Function Calls ---");
+        dangerousCalls.forEach(this::println);
+        println("  Total: " + dangerousCalls.size());
 
         // 3. Scan defined strings for interesting patterns
         println("");
         println("--- Interesting Strings ---");
         int stringCount = 0;
 
-        DataIterator dataIter =
-            currentProgram.getListing().getDefinedData(true);
-
-        while (dataIter.hasNext() && !monitor.isCancelled()) {
-            Data data = dataIter.next();
-            if (!data.hasStringValue()) continue;
+        for (Data data : DefinedStringIterator.forProgram(currentProgram)) {
+            monitor.checkCancelled();
 
             String value = data.getDefaultValueRepresentation();
-            // Strip quotes from Ghidra's representation
-            if (value.startsWith("\"") && value.endsWith("\"")) {
-                value = value.substring(1, value.length() - 1);
+            List<String> reasons = new ArrayList<>();
+            if (URL_PATTERN.matcher(value).find()) {
+                reasons.add("URL");
+            }
+            if (IP_PATTERN.matcher(value).find()) {
+                reasons.add("IP address");
+            }
+            if (PATH_PATTERN.matcher(value).find()) {
+                reasons.add("file path");
             }
 
-            boolean interesting = false;
-            String reason = "";
-
-            Matcher urlMatch = URL_PATTERN.matcher(value);
-            if (urlMatch.find()) {
-                interesting = true;
-                reason = "URL";
-            }
-
-            Matcher ipMatch = IP_PATTERN.matcher(value);
-            if (ipMatch.find()) {
-                interesting = true;
-                reason += (reason.isEmpty() ? "" : ", ") + "IP address";
-            }
-
-            Matcher pathMatch = PATH_PATTERN.matcher(value);
-            if (pathMatch.find()) {
-                interesting = true;
-                reason += (reason.isEmpty() ? "" : ", ") + "file path";
-            }
-
-            if (interesting) {
+            if (!reasons.isEmpty()) {
                 println(String.format("  [%s] %s @ %s",
-                        reason, value, data.getAddress()));
+                    String.join(", ", reasons), value, data.getAddress()));
                 stringCount++;
             }
         }
-
-        if (stringCount == 0) {
-            println("  (none found)");
-        } else {
-            println(String.format("  Total: %d interesting string(s)", stringCount));
-        }
+        println("  Total: " + stringCount);
 
         // Summary
         println("");
         println(String.format("SUMMARY: %s — %d functions, %d dangerous calls, %d interesting strings",
-                progName, funcCount, dangerCount, stringCount));
+                progName, funcCount, dangerousCalls.size(), stringCount));
         println("");
     }
 }

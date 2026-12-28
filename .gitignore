@@ -23,8 +23,17 @@ modules/*/exercises/artifacts_O1
 modules/*/exercises/artifacts_O2
 modules/*/exercises/artifacts_O3
 modules/*/exercises/cipher_v1
+modules/*/exercises/cipher_v1_rekeyed
 modules/*/exercises/cipher_v2
 modules/*/exercises/crackme
+modules/*/exercises/crackme_patched
+modules/*/exercises/script_target
+modules/*/exercises/audit_targets/
+modules/*/exercises/audit_report.log
+
+# Built by the "Going Further" exercises
+modules/*/exercises/switches_clang
+modules/*/exercises/target_packed
 
 # General compiled artifacts
 *.o
@@ -36,6 +45,10 @@ modules/*/exercises/crackme
 *.gpr
 *.rep/
 *.lock
+*.lock~
+
+# Python bytecode (Ghidra creates this next to .py scripts)
+__pycache__/
 
 # OS junk
 .DS_Store

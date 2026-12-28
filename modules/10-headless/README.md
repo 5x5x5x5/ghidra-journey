@@ -5,7 +5,7 @@
 The graphical Ghidra workflow — import, click Analyze, explore manually — works for one binary at a time. But real analysis scenarios often involve many binaries:
 - A malware campaign with 20 samples you need to triage
 - A firmware dump with 50 ELF binaries you need to audit
-- A patch Tuesday where you need to diff 10 updated DLLs against their predecessors
+- A Patch Tuesday where you need to diff 10 updated DLLs against their predecessors
 - Building a Function ID database from a library archive with hundreds of object files
 
 Ghidra's **headless analyzer** (`analyzeHeadless`) runs from the command line with no GUI. It imports binaries, runs the full analysis pipeline, and optionally executes scripts — all in batch mode. Combined with the scripts from Module 9, headless mode turns Ghidra into a scalable analysis engine.
@@ -17,6 +17,8 @@ The headless analyzer lives in the Ghidra installation's `support/` directory:
 ```bash
 $GHIDRA_HOME/support/analyzeHeadless
 ```
+
+The examples below leave the path off to stay readable. Two things to know before you start: the project directory has to exist already (the project itself is created for you), and a project can only be open in one place. If it's open in the Ghidra GUI, close it there first, or the headless run fails because the project is locked.
 
 It has two main modes: **import** (add new binaries to a project) and **process** (re-analyze binaries already in a project).
 
@@ -47,8 +49,9 @@ This re-analyzes a binary that's already in the project. Useful for re-running a
 | `-recursive` | Import all files in a directory tree |
 | `-preScript <script>` | Run a script before analysis |
 | `-postScript <script>` | Run a script after analysis |
-| `-scriptPath <dir>` | Add a directory to the script search path |
-| `-noanalysis` | Import without analyzing (fast, for batch import) |
+| `-scriptPath <dir>` | Add a directory to the script search path. Use an absolute path: with a relative one, Ghidra finds the script and then fails to load it |
+| `-noanalysis` | Skip auto-analysis (fast batch imports, or running a script on a binary that's already analyzed) |
+| `-readOnly` | Don't save any changes to the project |
 | `-overwrite` | Overwrite if the file already exists in the project |
 | `-processor <id>` | Specify the processor (e.g., `x86:LE:64:default`) |
 | `-deleteProject` | Delete the project after processing (for one-shot scripts) |
@@ -80,31 +83,53 @@ analyzeHeadless ~/ghidra-projects Triage \
 **Process an already-imported binary with a script:**
 ```bash
 analyzeHeadless ~/ghidra-projects MyProject \
-    -process malware.exe \
-    -postScript xor_string_decoder.py \
+    -process suspicious_binary \
+    -noanalysis \
+    -postScript FunctionCensus.java \
     -scriptPath ~/ghidra_scripts/
 ```
+
+**Run a Python script.** `analyzeHeadless` can't run PyGhidra scripts: you get "Ghidra was not started with PyGhidra." Use the PyGhidra launcher with `-H` (headless). Everything after it is the same:
+```bash
+$GHIDRA_HOME/support/pyghidraRun -H ~/ghidra-projects MyProject \
+    -process suspicious_binary \
+    -noanalysis \
+    -postScript xor_string_decoder.py 8 \
+    -scriptPath ~/ghidra_scripts/
+```
+
+The `8` is the answer to the script's question about minimum string length. The next section explains how that works.
 
 ## Script Execution in Headless Mode
 
 Scripts run in headless mode work exactly like they do in the GUI, with a few differences:
 
-**No GUI interaction**: Methods like `askString()`, `popup()`, or `goTo()` don't work in headless mode (there's no GUI to show dialogs or navigate). Your headless scripts should either hardcode parameters or accept them via `-scriptArg`:
+**Nobody is there to answer questions**: Put arguments after the script name, and they do the answering:
 
 ```bash
 analyzeHeadless ... -postScript MyScript.java arg1 arg2
 ```
 
-Access script arguments in your code:
+The `askXxx()` methods (`askInt()`, `askString()`, `askAddress()`, and so on) use those arguments in order, one per call. So a script written for the GUI usually runs headless without changes. If there's no argument for a question, the script stops with an error. For longer answers, you can put them in a `.properties` file named after the script. You can also read the arguments yourself:
+
 ```java
 String[] args = getScriptArgs();
 String param = args[0]; // "arg1"
 ```
 
-**Output goes to stdout/stderr**: `println()` writes to the terminal, not to a Console window. Redirect to a file for batch processing:
+**No windows**: `popup()` writes its message to the log, and `goTo()` does nothing and returns `false`, because there's no Listing to move.
+
+**Output goes to the terminal**: Each `println()` line comes with a prefix and is mixed in with Ghidra's own log messages:
+
+```
+INFO  batch_audit.java> SUMMARY: call_chain — 12 functions, 1 dangerous calls, 0 interesting strings (GhidraScript)
+```
+
+Save it all to a file, then filter:
 
 ```bash
-analyzeHeadless ... -postScript batch_audit.java > audit_results.txt 2>&1
+analyzeHeadless ... -postScript batch_audit.java > audit.log 2>&1
+grep "batch_audit.java>" audit.log
 ```
 
 **One execution per binary**: When importing a directory with `-recursive`, the postScript runs once per imported binary, with `currentProgram` set to each binary in turn.
@@ -114,12 +139,14 @@ analyzeHeadless ... -postScript batch_audit.java > audit_results.txt 2>&1
 One of the most practical uses of headless mode: creating a custom Function ID (FidDb) database from a known library. This lets Ghidra automatically identify library functions in statically linked binaries.
 
 The general workflow:
-1. Obtain the library archive (`.a` file) for the specific libc version used by your target
-2. Use `analyzeHeadless` to import all the object files
-3. Run the FidDb creation scripts to build a signature database
-4. Apply the database to your target binary
+1. Get the library archive for the exact libc version your target uses. For glibc that's `libc.a`, from the `libc6-dev` package of the right distribution release
+2. Unpack it (`ar x libc.a`) and import all the object files with `analyzeHeadless`. The project's folder layout matters: the database takes each library's name, version, and variant from the folders the files are in
+3. In the CodeBrowser, use Tools > Function ID > Create new empty FidDb, then Populate FidDb from programs
+4. Open your target, make sure the new database is ticked under Tools > Function ID > Choose active FidDbs, and run the Function ID analyzer again (Analysis > One Shot)
 
-This is covered in detail in the book. The key insight is that Function ID matching is based on instruction patterns, not symbol names — so it works even when the target binary is stripped.
+The key insight is that Function ID matches on hashes of instructions, not on symbol names, so it works even when the target binary is stripped. The flip side is that the instructions have to be the same: a database built from another glibc version, or the same version compiled differently, will miss a lot.
+
+The book covers the process in detail. The scripts for doing all of it headless are in `Ghidra/Features/FunctionID/ghidra_scripts/`.
 
 ## Exercise: Batch Security Audit
 
@@ -129,34 +156,22 @@ This exercise uses the script at `exercises/batch_audit.java` and binaries from 
 
 ### Setup
 
-1. Copy `batch_audit.java` to `~/ghidra_scripts/`
-2. Create a directory with several exercise binaries from previous modules:
-
 ```bash
-mkdir -p /tmp/audit_targets
-cd /home/danny/ghidra-journey
-
-# Build binaries from previous modules
-(cd modules/02-reconnaissance/exercises && make)
-(cd modules/05-data-types/exercises && make)
-(cd modules/06-xrefs-and-graphs/exercises && make)
-
-# Copy a selection of binaries
-cp modules/02-reconnaissance/exercises/target_default /tmp/audit_targets/
-cp modules/02-reconnaissance/exercises/target_stripped /tmp/audit_targets/
-cp modules/05-data-types/exercises/network_structs /tmp/audit_targets/
-cp modules/06-xrefs-and-graphs/exercises/mini_server /tmp/audit_targets/
-cp modules/06-xrefs-and-graphs/exercises/mini_server_stripped /tmp/audit_targets/
+cd modules/10-headless/exercises/
+make
+mkdir -p ~/ghidra-projects
 ```
+
+There's nothing new to compile here. The Makefile builds six binaries from Modules 2, 3, 5, 6, and 9 and copies them into `audit_targets/`. Run the commands below from this same directory (they use `$PWD` to tell Ghidra where the script is), with `GHIDRA_HOME` set as in Module 0.
 
 ### What to Do
 
 **Task 1 — Single Binary Analysis**:
 ```bash
 $GHIDRA_HOME/support/analyzeHeadless ~/ghidra-projects HeadlessExercise \
-    -import /tmp/audit_targets/mini_server \
+    -import audit_targets/call_chain \
     -postScript batch_audit.java \
-    -scriptPath ~/ghidra_scripts/ \
+    -scriptPath "$PWD" \
     -overwrite
 ```
 
@@ -165,33 +180,36 @@ Read the output. How many functions, dangerous calls, and interesting strings di
 **Task 2 — Batch Analysis**:
 ```bash
 $GHIDRA_HOME/support/analyzeHeadless ~/ghidra-projects HeadlessExercise \
-    -import /tmp/audit_targets/ \
+    -import audit_targets/ \
     -recursive \
     -postScript batch_audit.java \
-    -scriptPath ~/ghidra_scripts/ \
+    -scriptPath "$PWD" \
     -overwrite \
-    > /tmp/audit_report.txt 2>&1
+    > audit_report.log 2>&1
+
+grep SUMMARY audit_report.log
 ```
 
-Open `/tmp/audit_report.txt`. Compare the results across binaries:
+Compare the results across binaries:
 - Which binary has the most functions?
 - Which has the most dangerous function calls?
 - Which has the most interesting strings?
 - Based on this automated triage, which binary would you prioritize for manual analysis?
+- `target_default` and `target_stripped` give the same numbers. If you stripped `script_target`, would the script still find its dangerous calls? Try it
 
 **Task 3 — Chain Scripts**:
 Run both `DangerousFunctionFinder.java` and `FunctionCensus.java` from Module 9 as postScripts:
 
 ```bash
-$GHIDRA_HOME/support/analyzeHeadless ~/ghidra-projects HeadlessExercise \
-    -import /tmp/audit_targets/mini_server \
+$GHIDRA_HOME/support/analyzeHeadless ~/ghidra-projects HeadlessExercise/audit_targets \
+    -process script_target \
+    -noanalysis \
     -postScript FunctionCensus.java \
     -postScript DangerousFunctionFinder.java \
-    -scriptPath ~/ghidra_scripts/ \
-    -overwrite
+    -scriptPath "$(realpath ../../09-scripting/exercises)"
 ```
 
-Both scripts run sequentially on the same binary. The output shows both reports.
+Both scripts run sequentially on the same binary. This one uses `-process`, because Task 2 already imported and analyzed `script_target`. Compare how long it takes with Task 1. Notice the project name, too: a recursive import keeps the directory structure, so the binaries from Task 2 are in a project folder called `audit_targets`, and you have to say so.
 
 **Task 4 — Open Results in the GUI**:
 After headless analysis, the binaries are in the Ghidra project with full analysis. Open the GUI, open the project at `~/ghidra-projects/HeadlessExercise`, and double-click any binary. All analysis is already done — you can browse immediately without waiting for analysis.
@@ -199,7 +217,8 @@ After headless analysis, the binaries are in the Ghidra project with full analys
 ### Check Your Understanding
 
 - What's the difference between `-import` and `-process`? When would you use each?
-- If your headless script uses `askString()` to get user input, what happens? How would you fix it?
+- Your script calls `askString()` twice, and you pass one argument on the command line. What happens?
+- `batch_audit.java` reports 0 dangerous calls for a binary. List three reasons that could be wrong. (Hint: look at how it finds them, and think about static linking and `-O2`)
 - You have 100 firmware binaries to triage. You want to find which ones make network connections. How would you set up a headless pipeline for this?
 - Why might you use `-noanalysis` when importing, and then `-process` separately?
 - How does headless mode's `-postScript` interact with multiple binaries? Does the script run once or once per binary?
@@ -207,4 +226,4 @@ After headless analysis, the binaries are in the Ghidra project with full analys
 ## Further Reading
 
 - The Ghidra Book, Chapter 16 (Headless Analysis — full command reference, batch FidDb creation)
-- `$GHIDRA_HOME/docs/analyzeHeadlessREADME.html` — Ghidra's own headless documentation
+- `$GHIDRA_HOME/support/analyzeHeadlessREADME.html` — Ghidra's own headless documentation

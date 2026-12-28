@@ -1,129 +1,106 @@
 # Module 9 Exercise — Script 3: xor_string_decoder.py
 #
-# Searches for XOR-encoded strings in a binary. Tries every
-# single-byte XOR key (0x01-0xFF) against byte sequences in
-# the binary's data sections, printing any that decode to
-# printable ASCII.
+# Brute-forces single-byte XOR over a program's data and reports the
+# results that look like text rather than noise.
 #
 # This script demonstrates:
 #   - PyGhidra scripting (Python 3 in Ghidra)
-#   - Reading raw bytes from a program's memory
-#   - Working with memory blocks and address ranges
+#   - Reading raw bytes from a program's memory blocks
+#   - Scoring candidates, because brute force is mostly false positives
 #   - A practical malware analysis technique (string deobfuscation)
 #
-# To use: Run in Ghidra's Script Manager.
+# Needs PyGhidra: start Ghidra with support/pyghidraRun, not ghidraRun.
 # When prompted, enter the minimum string length to search for.
 #
 # @category Module09
 # @runtime PyGhidra
 
-MIN_PRINTABLE = 0x20  # space
-MAX_PRINTABLE = 0x7E  # tilde
+import re
+
+# Rough weight for each byte, by how often it turns up in the strings
+# programs contain. Anything not listed counts against the candidate.
+WEIGHTS = {}
+for chars, weight in (("etaoinsrhldcu", 1.0), ("mfpgwybvk ", 0.7),
+                      ("ETAOINSRHLDCU", 0.5), ("xjqz0123456789", 0.4),
+                      ("MFPGWYBVKXJQZ/._-:", 0.3), ("%{}=,\n", 0.1)):
+    for c in chars:
+        WEIGHTS[ord(c)] = weight
+PENALTY = -1.0
+
+# One 256-byte translation table per key, so XORing a chunk is a single call
+XOR_TABLES = [bytes(b ^ key for b in range(256)) for key in range(256)]
+
+# Average weight a run needs. Raise MIN_DECODED for fewer false positives,
+# lower it to catch more. Bytes that already read as text clear a lower bar,
+# so ordinary format strings don't come back as XOR findings.
+MIN_DECODED = 0.55
+MIN_PLAINTEXT = 0.2
 
 
-def is_printable(b):
-    """Check if a byte value is printable ASCII."""
-    return MIN_PRINTABLE <= b <= MAX_PRINTABLE
+def score(text):
+    """Total weight of a candidate. Longer, wordier strings score higher."""
+    return sum(WEIGHTS.get(b, PENALTY) for b in text)
 
 
-def try_xor_decode(data, key):
-    """XOR each byte with key and return the decoded bytes."""
-    return bytes([b ^ key for b in data])
+def candidates(data, min_len):
+    """Yield (score, offset, key, text) for every text-like decoding.
+
+    Key 0 means "this was plain text all along". Without it, every ordinary
+    string would be reported again as gibberish under some small key.
+    """
+    printable = re.compile(rb"[\x20-\x7e\n]{%d,}" % min_len)
+
+    # Split on NUL first. Encoded strings usually keep a plain terminator,
+    # and zero padding would otherwise decode to long runs of the key.
+    for chunk in re.finditer(rb"[^\x00]{%d,}" % min_len, data):
+        for key, table in enumerate(XOR_TABLES):
+            decoded = chunk.group().translate(table)
+            minimum = MIN_PLAINTEXT if key == 0 else MIN_DECODED
+            for run in printable.finditer(decoded):
+                text = run.group()
+                total = score(text)
+                if total / len(text) >= minimum:
+                    yield total, chunk.start() + run.start(), key, text
 
 
-def find_printable_run(decoded):
-    """Find the longest run of printable ASCII in decoded bytes.
-    Returns (start_offset, length) of the longest run."""
-    best_start = 0
-    best_len = 0
-    cur_start = 0
-    cur_len = 0
-
-    for i, b in enumerate(decoded):
-        if is_printable(b) or b == 0:  # allow null terminator
-            if cur_len == 0:
-                cur_start = i
-            cur_len += 1
-        else:
-            if cur_len > best_len:
-                best_start = cur_start
-                best_len = cur_len
-            cur_len = 0
-
-    if cur_len > best_len:
-        best_start = cur_start
-        best_len = cur_len
-
-    return best_start, best_len
+def best_matches(data, min_len):
+    """Keep one decoding per stretch of bytes: plain text, else best score."""
+    taken = []
+    ranked = sorted(candidates(data, min_len), key=lambda c: (c[2] != 0, -c[0]))
+    for _, offset, key, text in ranked:
+        end = offset + len(text)
+        if any(offset < t_end and t_start < end for t_start, t_end in taken):
+            continue  # something better already claimed these bytes
+        taken.append((offset, end))
+        if key != 0:
+            yield offset, key, text
 
 
 def main():
     min_len = askInt("XOR String Decoder", "Minimum decoded string length to report:")
+    found = 0
 
-    results = []
+    println("=== XOR String Decoder ===")
+    for block in currentProgram.getMemory().getBlocks():
+        monitor.checkCancelled()
 
-    # Iterate over all memory blocks
-    memory = currentProgram.getMemory()
-    blocks = memory.getBlocks()
-
-    for block in blocks:
-        # Skip non-initialized blocks
-        if not block.isInitialized():
+        # Skip .bss (no bytes), code, unwind tables, and the overlay blocks
+        # where Ghidra keeps ELF metadata that is never loaded.
+        if (not block.isInitialized() or block.isExecute()
+                or block.isOverlay() or block.getName().startswith(".eh_frame")):
             continue
 
-        block_name = block.getName()
-        block_start = block.getStart()
-        block_size = block.getSize()
+        # getBytes returns a Java array of signed bytes (-128..127)
+        data = bytes(b & 0xFF for b in getBytes(block.getStart(),
+                                                int(block.getSize())))
 
-        # Skip very large blocks to keep runtime reasonable
-        if block_size > 1024 * 1024:
-            println("Skipping large block %s (%d bytes)" % (block_name, block_size))
-            continue
+        for offset, key, text in sorted(best_matches(data, min_len)):
+            println('  %s  %s  key 0x%02x  "%s"' % (
+                block.getName(), block.getStart().add(offset), key,
+                text.decode("ascii").replace("\n", "\\n")))
+            found += 1
 
-        # Read the entire block
-        data = bytearray(block_size)
-        memory.getBytes(block_start, data)
-
-        # Try each XOR key
-        for key in range(0x01, 0x100):
-            if monitor.isCancelled():
-                return
-
-            decoded = try_xor_decode(data, key)
-            start, length = find_printable_run(decoded)
-
-            if length >= min_len:
-                # Extract the printable string (stop at null or end)
-                s = ""
-                for i in range(start, start + length):
-                    if decoded[i] == 0:
-                        break
-                    s += chr(decoded[i])
-
-                if len(s) >= min_len:
-                    addr = block_start.add(start)
-                    results.append((addr, key, s))
-
-    # Print results
-    println("")
-    println("=== XOR String Decoder Results ===")
-    println("Checked keys 0x01 - 0xFF, minimum length %d" % min_len)
-    println("")
-
-    if not results:
-        println("No XOR-encoded strings found.")
-        return
-
-    # Deduplicate by address (keep lowest key)
-    seen = set()
-    for addr, key, s in results:
-        entry = (str(addr), s)
-        if entry not in seen:
-            seen.add(entry)
-            println('  Address: %s  Key: 0x%02x  Decoded: "%s"' % (addr, key, s))
-
-    println("")
-    println("Found %d potential XOR-encoded string(s)." % len(seen))
+    println("Found %d likely XOR-encoded string(s)." % found)
 
 
 main()
