@@ -114,7 +114,7 @@ Pick a reverse engineering challenge from a past CTF:
 
 1. Find a CVE affecting an open-source project that ships ELF binaries
 2. Download the binary from before and after the patch
-3. Use Ghidra's Program Diff and FCP to find the patched code
+3. Use Version Tracking to match up the two builds, and Function Comparison to read the functions that changed. (Program Diff is the wrong tool here unless the two builds have the same layout. Module 11 explains why.)
 
 **Your deliverable**:
 - Identification of the vulnerable function(s)

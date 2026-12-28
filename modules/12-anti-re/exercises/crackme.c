@@ -15,7 +15,7 @@
  *   - Ignore the junk computation
  *   - Determine the correct password and extract the flag
  *
- * Build: gcc -O0 -Wall -o crackme crackme.c && strip crackme
+ * Build: run make in this directory (gcc -O0 -Wall, then strip)
  */
 
 #include <stdio.h>
@@ -75,11 +75,10 @@ void xor_decode(const uint8_t *encoded, char *decoded, uint8_t key) {
 /* --- Opaque predicate --- */
 
 /*
- * This function always returns 1. It exploits the mathematical
- * fact that x^2 + x is always even (for any integer x). But the
- * compiler can't easily prove this at compile time with -O0, so
- * the conditional branch appears in the disassembly and confuses
- * the control flow graph.
+ * This function always returns 1. x*x + x equals x * (x + 1), the
+ * product of two consecutive integers, so one of them is even and so
+ * is the result. GCC at -O0 doesn't work that out, so the conditional
+ * branch survives into the binary and clutters the control flow graph.
  */
 int opaque_check(int x) {
     int val = x * x + x;
