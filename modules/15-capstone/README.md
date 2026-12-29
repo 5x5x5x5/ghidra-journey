@@ -323,7 +323,9 @@ This guide covered Linux x86-64 ELF binaries. The next frontiers:
 
 **Windows PE analysis**: different binary format, different calling conventions, different APIs. The Ghidra skills transfer directly — the tools work the same way on PE files. What changes is the ecosystem knowledge (Windows API, registry, services, COM).
 
-**C++, Go, and Rust**: classes, virtual function tables, and large runtimes. Most of the work is learning what the compiler generates, as in Module 8.
+**Rust**: continue with [Module R1](../R1-rust-runtime/README.md). Five modules cover its runtime, strings, enums, and vtables, and end with a practice sample of their own.
+
+**C++ and Go**: classes, virtual function tables, and large runtimes. Most of the work is learning what the compiler generates, as in Module 8.
 
 **ARM and MIPS**: embedded systems and mobile. Ghidra supports these architectures. The disassembly looks different but the analysis methodology is identical.
 

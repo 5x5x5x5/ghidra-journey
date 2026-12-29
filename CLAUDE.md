@@ -9,7 +9,7 @@ Goal: real malware and obfuscated binary analysis on Linux x86-64.
 - All explanations must be original. Do not copy or closely paraphrase from "The Ghidra Book" or other sources.
 - Reference the book by chapter number for further reading, never reproduce its text.
 - Explain concepts in your own framing — use different examples, different metaphors, different ordering.
-- Exercise binaries are original C programs purpose-built for each module.
+- Exercise binaries are original programs purpose-built for each module: C in Modules 0 to 15, Rust in the Rust track (R1 to R5).
 
 ## File Structure
 ```
@@ -21,6 +21,11 @@ modules/
     README.md
     exercises/
   ...
+  R1-rust-runtime/     # Rust track, R1 to R5. Builds on Module 9
+    README.md
+    exercises/         # Rust source files
+  ...
+rust-toolchain.toml    # Pins the Rust version that the R modules describe
 PLAN.md                # Curriculum overview
 CLAUDE.md              # This file
 ```
@@ -40,9 +45,14 @@ CLAUDE.md              # This file
 - Comments in C files explain what concept the code is designed to teach
 - No external dependencies — libc only
 
+### Rust Track (R1 to R5)
+- Call `rustc` directly from the Makefile. No Cargo, no crates, standard library only
+- The compiler version is pinned in `rust-toolchain.toml`. After changing it, collect every address and every decompiler excerpt in the R modules again. The memory layout and the format templates can change with each version
+- Each exercise builds a stripped program to analyze, and a `_named` one with the same code to check against
+
 ## Module README Format
 ```markdown
-# Module N: Title
+# Module N: Title          (Rust track: # Module RN: Title)
 
 ## Why This Matters
 [1-2 paragraphs connecting to the goal of malware analysis]

@@ -101,10 +101,26 @@
       <li><a href="#module-15" data-module="15">
         <span class="nav-num">15</span> Capstone
       </a></li>
+      <li class="nav-divider"><span>Rust Track</span></li>
+      <li><a href="#module-R1" data-module="R1">
+        <span class="nav-num">R1</span> The Rust Runtime
+      </a></li>
+      <li><a href="#module-R2" data-module="R2">
+        <span class="nav-num">R2</span> Strings &amp; Slices
+      </a></li>
+      <li><a href="#module-R3" data-module="R3">
+        <span class="nav-num">R3</span> Enums &amp; Errors
+      </a></li>
+      <li><a href="#module-R4" data-module="R4">
+        <span class="nav-num">R4</span> Traits &amp; Generics
+      </a></li>
+      <li><a href="#module-R5" data-module="R5">
+        <span class="nav-num">R5</span> Rust Capstone
+      </a></li>
     </ul>
 
     <div class="sidebar-footer">
-      <div class="footer-meta">16 modules &middot; Linux x86-64</div>
+      <div class="footer-meta">21 modules &middot; Linux x86-64</div>
     </div>
   </nav>
 
@@ -118,7 +134,7 @@
       <!-- Landing page -->
       <div id="landing-page">
         <div class="landing-hero">
-          <div class="hero-badge">Open Curriculum &middot; 16 Modules</div>
+          <div class="hero-badge">Open Curriculum &middot; 21 Modules</div>
           <h1 class="hero-title">
             <span class="hero-line1">Learn Ghidra.</span>
             <span class="hero-line2">Read Binaries.</span>
@@ -310,6 +326,53 @@
 
         <section class="landing-section">
           <h2 class="section-heading">
+            <span class="heading-marker">##</span> Rust Track
+          </h2>
+          <p class="section-intro">
+            More and more malware is written in Rust. These five modules build on
+            Module 09. You don't need to know the language.
+          </p>
+          <div class="module-grid">
+            <a href="#module-R1" class="module-card">
+              <div class="card-num">R1</div>
+              <div class="card-body">
+                <div class="card-title">The Rust Runtime</div>
+                <div class="card-desc">Why a small Rust program has 500 functions, and how to find the real main in it.</div>
+              </div>
+            </a>
+            <a href="#module-R2" class="module-card">
+              <div class="card-num">R2</div>
+              <div class="card-body">
+                <div class="card-title">Strings &amp; Slices</div>
+                <div class="card-desc">Text without an end: pointers and lengths, format templates, and inlined comparisons.</div>
+              </div>
+            </a>
+            <a href="#module-R3" class="module-card">
+              <div class="card-num">R3</div>
+              <div class="card-body">
+                <div class="card-title">Enums &amp; Errors</div>
+                <div class="card-desc">Option, Result, and match in machine code. Tags hidden in impossible values.</div>
+              </div>
+            </a>
+            <a href="#module-R4" class="module-card">
+              <div class="card-num">R4</div>
+              <div class="card-body">
+                <div class="card-title">Traits &amp; Generics</div>
+                <div class="card-desc">Resolve calls through vtables, and recognize copies of one generic function.</div>
+              </div>
+            </a>
+            <a href="#module-R5" class="module-card">
+              <div class="card-num">R5</div>
+              <div class="card-body">
+                <div class="card-title">Rust Capstone</div>
+                <div class="card-desc">Name the standard library with Function ID. Then a practice sample with an answer key.</div>
+              </div>
+            </a>
+          </div>
+        </section>
+
+        <section class="landing-section">
+          <h2 class="section-heading">
             <span class="heading-marker">##</span> Prerequisites
           </h2>
           <ul class="prereq-list">
@@ -327,6 +390,7 @@
           <div class="tools-grid">
             <div class="tool-item"><strong>Ghidra</strong> &mdash; NSA's reverse engineering framework</div>
             <div class="tool-item"><strong>GCC</strong> &mdash; compile exercise binaries</div>
+            <div class="tool-item"><strong>rustc</strong> &mdash; compile the exercises of the Rust track</div>
             <div class="tool-item"><strong>readelf / objdump / nm</strong> &mdash; binary inspection</div>
             <div class="tool-item"><strong>strings / file / ldd</strong> &mdash; reconnaissance</div>
           </div>

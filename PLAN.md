@@ -4,7 +4,7 @@
 
 **Audience**: Adult self-learners with basic C and assembly familiarity.
 **Platform**: Linux x86-64 (simplifies tooling; Windows/ARM introduced later as needed).
-**Checked against**: Ghidra 12.2 with JDK 25, GCC 13.3 on Ubuntu 24.04. Exercise instructions that describe assembly depend on the GCC version.
+**Checked against**: Ghidra 12.2 with JDK 25, GCC 13.3 on Ubuntu 24.04, and Rust 1.100.1 for the Rust track. Exercise instructions that describe assembly depend on the GCC version.
 **Goal**: Analyze real malware and obfuscated binaries with confidence.
 **Extensions**: Out of scope for now (no custom loaders, processor modules, or SLEIGH).
 
@@ -85,6 +85,22 @@ Module 13: Recognizing Algorithms — Crypto, Hashes, and Encodings
 Module 14: Dynamic Analysis — Letting the Program Do the Work
     |
 Module 15: Capstone — Real-World Binary Analysis
+```
+
+The Rust track branches off after Module 9:
+
+```
+Module 9
+    |
+Module R1: The Rust Runtime — Finding the Program in the Binary
+    |
+Module R2: Strings and Slices — Text Without an End
+    |
+Module R3: Enums and Errors — Option, Result, and match
+    |
+Module R4: Traits and Generics — One Function, Many Copies
+    |
+Module R5: Rust Capstone — Name the Library, Read the Rest
 ```
 
 ---
@@ -631,6 +647,31 @@ Pick an RE challenge from a past CTF (picoCTF, CSAW, OverTheWire). Solve it usin
 Download two versions of an open-source binary (e.g., before and after a security fix). Use Version Tracking and Function Comparison to find the patched vulnerability. Write up what was vulnerable and how it was fixed.
 
 **Book Reference**: All chapters. This is the integration point.
+
+---
+
+## The Rust Track (Modules R1 to R5)
+
+**Goal**: Transfer the skills from C to Rust, which is increasingly common in malware. No knowledge of the language is required.
+
+**Why Rust first**: Its binaries differ from C in every respect that matters to an analyst (startup, text, error handling, dispatch, library code), and the compiler is free and easy to pin to one version. Go and C++ would be the next candidates.
+
+**Design decisions**:
+- One pinned compiler version. Rust doesn't guarantee its memory layout, so the lessons say which facts are stable ideas and which belong to version 1.100
+- `opt-level=s` instead of the usual 3, so that loops stay readable. Module R4 shows what 3 does to them
+- Functions are marked `#[inline(never)]`, so there's something to find. The lessons say so, because real programs don't do that
+- Every exercise has a stripped build to work on, and a named one to check against. The named builds become the Function ID library for the capstone
+- The scripts are part of the lessons. Each one automates a method that the lesson explains
+
+| Module | Topics | Exercise | Scripts |
+|--------|--------|----------|---------|
+| R1 | Static standard library, `lang_start`, panic locations, calls through pointers, functions that run together | `ledger`: find the real `main` and five functions | `FindRustSource.java` |
+| R2 | `&str` and slices, format templates, comparisons as integers, `String` | `phrasebook`: recover five hidden commands | `FindRustText.java` |
+| R3 | Tags and niches, `Option`, `Result`, `?`, jump tables, names from `Debug`, field order | `telegram`: document a message format and its errors | `ApplyJumpTable.java` |
+| R4 | Trait objects and vtables, monomorphization, closures, iterators, vectorized loops | `workshop`: resolve every indirect call | `FindVtables.java` |
+| R5 | Function ID for the standard library, weighing clues, `panic=abort` | `courier`: a harmless practice sample with a full answer key | All of the above |
+
+**Book Reference**: Ch 8 (data types), Ch 13 (Function ID), Ch 19 (decompiler), Ch 20 (compiler variations)
 
 ---
 

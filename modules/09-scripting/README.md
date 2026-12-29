@@ -323,6 +323,10 @@ Done, or stuck? Compare your results.
 
   </details>
 
+## Where to Go Next
+
+Carry on with Module 10. If you're here because of Rust malware, you now have what you need for the Rust track as well. It starts with [Module R1](../R1-rust-runtime/README.md).
+
 ## Further Reading
 
 - The Ghidra Book, Chapter 14 (Scripting — five progressively complex examples)

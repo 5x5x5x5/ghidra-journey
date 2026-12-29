@@ -28,7 +28,7 @@ If the operand says `LAB_` instead of `FUN_`, Ghidra disassembled the code but d
 
 This technique works for any ELF binary compiled with GCC or Clang against glibc. It can fail for:
 - Stripped static binaries, where the call goes to an unnamed `FUN_` instead of `__libc_start_main`. The shape is the same, though, so look for the first argument (RDI) of the one call `entry` makes
-- Go, Rust, or other language runtimes with different startup sequences
+- Go, Rust, or other language runtimes with different startup sequences. Module R1 shows you how to get to the real `main` of a Rust program
 - Binaries that use a custom entry point
 
 ## Which Compiler Was It?

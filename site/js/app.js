@@ -28,6 +28,12 @@
     { id: "13", dir: "13-algorithms", title: "Algorithms" },
     { id: "14", dir: "14-dynamic-analysis", title: "Dynamic Analysis" },
     { id: "15", dir: "15-capstone", title: "Capstone" },
+    // The Rust track. It builds on Module 9.
+    { id: "R1", dir: "R1-rust-runtime", title: "The Rust Runtime" },
+    { id: "R2", dir: "R2-strings-and-slices", title: "Strings & Slices" },
+    { id: "R3", dir: "R3-enums-and-errors", title: "Enums & Errors" },
+    { id: "R4", dir: "R4-traits-and-generics", title: "Traits & Generics" },
+    { id: "R5", dir: "R5-rust-capstone", title: "Rust Capstone" },
   ];
 
   // --- DOM refs ---
@@ -233,6 +239,16 @@
       }
     });
 
+    // Links between modules point to README files, so that they work on
+    // GitHub. Here, send them to the module's page instead.
+    moduleContent.querySelectorAll('a[href^="../"]').forEach(function (link) {
+      var dir = link.getAttribute("href").split("/")[1];
+      var target = MODULES.find(function (m) {
+        return m.dir === dir;
+      });
+      if (target) link.setAttribute("href", "#module-" + target.id);
+    });
+
     // Scroll to top
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -246,8 +262,8 @@
       return;
     }
 
-    // Parse #module-XX
-    var match = hash.match(/^#module-(\d{2})$/);
+    // Parse #module-XX, or #module-RX for the Rust track
+    var match = hash.match(/^#module-(\d{2}|R\d)$/);
     if (match) {
       showModule(match[1]);
     } else {
