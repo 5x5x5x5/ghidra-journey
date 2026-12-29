@@ -25,7 +25,9 @@
     { id: "10", dir: "10-headless", title: "Headless Mode" },
     { id: "11", dir: "11-diffing", title: "Diffing & Comparison" },
     { id: "12", dir: "12-anti-re", title: "Anti-RE" },
-    { id: "13", dir: "13-capstone", title: "Capstone" },
+    { id: "13", dir: "13-algorithms", title: "Algorithms" },
+    { id: "14", dir: "14-dynamic-analysis", title: "Dynamic Analysis" },
+    { id: "15", dir: "15-capstone", title: "Capstone" },
   ];
 
   // --- DOM refs ---

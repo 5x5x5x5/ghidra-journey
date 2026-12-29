@@ -803,6 +803,44 @@ body {
   background: var(--bg-hover);
 }
 
+/* Answers and checkpoints, hidden until opened */
+.module-content details {
+  margin: 10px 0 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.module-content summary {
+  padding: 8px 14px;
+  cursor: pointer;
+  color: var(--accent-dim);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+.module-content summary:hover {
+  background: var(--bg-hover);
+}
+
+.module-content summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.module-content details[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.module-content details > :not(summary) {
+  margin-left: 14px;
+  margin-right: 14px;
+}
+
+.module-content details > summary + * {
+  margin-top: 12px;
+}
+
 /* Blockquotes */
 .module-content blockquote {
   border-left: 3px solid var(--accent);

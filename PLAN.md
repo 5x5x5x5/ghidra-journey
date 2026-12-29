@@ -18,7 +18,7 @@ The guide uses five distinct code example patterns, introduced progressively as 
 | B | Progressive Annotation | Modules 6-8 | Learn the core RE workflow: rename, retype, override, iterate |
 | C | Script-driven Exploration | Modules 9-10 | Scale analysis beyond what's manually feasible |
 | D | Compare and Detect | Module 11 | Identify variants, track changes across versions |
-| E | Break the Crackme | Module 12 | Integrate all skills under pressure; build RE intuition |
+| E | Break the Crackme | Modules 12-15 | Integrate all skills under pressure; build RE intuition |
 
 **Pattern A** dominates early modules because the learner needs a "ground truth" — they wrote the C code, so they know what the disassembly *should* represent. This removes ambiguity and lets them focus on learning Ghidra's interface and reading assembly.
 
@@ -35,12 +35,14 @@ The guide uses five distinct code example patterns, introduced progressively as 
 - **Install Ghidra locally** on a Linux system (Ubuntu/Fedora recommended)
 - **Use the built-in Script Manager** for scripting — no Eclipse/IDE setup needed initially
 - **GCC** for compiling exercise binaries (`gcc`, `gcc -O2`, `gcc -O0 -g`, `strip`)
-- **Standard Linux tools**: `file`, `readelf`, `objdump`, `nm`, `ldd`, `strings`
+- **Standard Linux tools**: `file`, `readelf`, `objdump`, `nm`, `ldd`, `strings`, and `strace` and `gdb` for Module 14
 - **Optional VM**: For malware analysis in later modules, a disposable VM (or container) is strongly recommended
 
 ### Exercise Binary Strategy
 
 Create purpose-built C programs for each module. Each program is designed to exercise specific concepts at the right difficulty level. The learner compiles them, then analyzes the resulting binaries in Ghidra. This gives precise control over the learning curve.
+
+A self-learner has nobody to ask, so every question and every measurable task result has an answer in the module, hidden until the learner opens it. The answers come from the compiled binaries, not from the source.
 
 For later modules (obfuscation, real-world analysis), supplement with:
 - Public malware samples from MalwareBazaar or VirusTotal
@@ -78,7 +80,11 @@ Module 11: Diffing and Comparison — Leveraging Prior Work
     |
 Module 12: Obfuscation, Emulation, and Patching
     |
-Module 13: Capstone — Real-World Binary Analysis
+Module 13: Recognizing Algorithms — Crypto, Hashes, and Encodings
+    |
+Module 14: Dynamic Analysis — Letting the Program Do the Work
+    |
+Module 15: Capstone — Real-World Binary Analysis
 ```
 
 ---
@@ -531,7 +537,58 @@ Your task:
 
 ---
 
-## Module 13: Capstone — Real-World Binary Analysis
+## Module 13: Recognizing Algorithms — Crypto, Hashes, and Encodings
+
+**Goal**: Identify standard algorithms at a glance, so that you can look them up instead of analyzing them.
+
+**Topics**:
+- Three kinds of evidence: magic constants, tables, and the shape of the code
+- Constants for CRC-32, FNV-1a, MD5, SHA-1, SHA-256, TEA, AES, and ChaCha20
+- Shapes: table-driven CRC, multiplicative hashes, Base64, RC4
+- Encoding, checksum, hash, or encryption? Telling the role from the inputs and outputs
+- Hashed names (the idea behind API hashing) and how to reverse them with a wordlist
+- Verifying a guess by reimplementing it
+- Functions Ghidra didn't create: `LAB_` instead of `FUN_`, and the F key
+
+**Exercise — The Algorithm Box**:
+A stripped, optimized program (`algo_box`) with four algorithms, each recognizable in a different way:
+1. Find `main` and create the function
+2. Run `FindConstants.java`. It finds FNV-1a and CRC-32, and misses the rest
+3. Identify RC4 by its shape, and Base64 in spite of its modified alphabet
+4. Recover the three hidden command names from their hashes, with a wordlist
+5. Decrypt the built-in message in Python
+
+**Book Reference**: Ch 14 (Scripting). The book has no chapter on this topic.
+
+---
+
+## Module 14: Dynamic Analysis — Letting the Program Do the Work
+
+**Goal**: Use `strace` and GDB to answer the questions that reading can't, and bring the answers back into Ghidra.
+
+**Topics**:
+- Safety: disposable VM, no network, and why tracing tools don't contain anything
+- What static and dynamic analysis each miss
+- `strace` for a first overview
+- Ten GDB commands
+- Converting between Ghidra's addresses and runtime addresses
+- Where to put breakpoints: library calls, returns, indirect calls
+- Paths that don't run, and programs that notice a debugger
+- Ghidra's own Debugger tool (pointer to its built-in course)
+
+**Exercise — Runtime Only**:
+A stripped program (`runtime_target`) whose key comes from a 5000-round loop:
+1. Read it first, and list what can't be worked out by reading. Fix a signature that makes the decompiler drop the whole calculation
+2. Use `strace` to find the file it opens
+3. Use GDB to read the key, a decoded string, and the target of an indirect call
+4. Force the path that a normal run doesn't take, in two ways
+5. Write the results back into Ghidra
+
+**Book Reference**: Ch 21 (emulation, as the alternative to running the code)
+
+---
+
+## Module 15: Capstone — Real-World Binary Analysis
 
 **Goal**: Apply everything to analyze a real binary that you have never seen before.
 
@@ -547,9 +604,18 @@ Your task:
   6. Deep analysis: annotate key functions (rename, retype, comment)
   7. Scripted analysis: run dangerous-function finder, string decoder
   8. If obfuscated: deobfuscate, emulate, patch as needed
-  9. Document findings
+  9. Confirm in a VM what you worked out by reading (Module 14)
+  10. Document findings
 
-**Exercise Options** (choose based on interest):
+**Exercise — The Practice Sample**:
+A harmless, purpose-built program (`field_sample`) with the parts of a small backdoor and none of its abilities. It comes with a full answer key and an example report:
+1. Decode a configuration protected with a 4-byte XOR key, and rebuild its struct
+2. Find a timing check that silently damages the key
+3. Document the format of its task files, and map its command table
+4. Find a stack buffer overflow that the scripts from Module 9 don't report
+5. Prove the analysis by writing a script that creates valid task files
+
+**Exercise Options** (choose based on interest, after the practice sample):
 
 **Option A — Malware Analysis** (recommended for the stated goal):
 Download a known malware sample from MalwareBazaar (in a VM/container!). Choose something classified as a simple backdoor or RAT with available write-ups you can check your work against.

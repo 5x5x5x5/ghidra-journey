@@ -30,6 +30,11 @@ modules/*/exercises/crackme_patched
 modules/*/exercises/script_target
 modules/*/exercises/audit_targets/
 modules/*/exercises/audit_report.log
+modules/*/exercises/algo_box
+modules/*/exercises/runtime_target
+modules/*/exercises/gj-settings.txt
+modules/*/exercises/field_sample
+modules/*/exercises/*.task
 
 # Built by the "Going Further" exercises
 modules/*/exercises/switches_clang

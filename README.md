@@ -2,7 +2,7 @@
 
 A self-paced guide to Ghidra and binary reverse engineering on Linux x86-64. It's for people who know a little C and a little assembly, and it works up to analyzing real malware.
 
-Fourteen modules, each with a lesson and an exercise. You compile the exercise programs yourself, so in the early modules you can always check Ghidra's output against the source.
+Sixteen modules, each with a lesson and an exercise. Every question has an answer you can open when you're ready for it. You compile the exercise programs yourself, so in the early modules you can always check Ghidra's output against the source.
 
 ## Start Here
 
@@ -16,7 +16,8 @@ Then read [Module 0: Setup & Orientation](modules/00-setup/README.md).
 You need:
 - **Ghidra 12.2** or later, with JDK 25. The lessons and scripts were checked against 12.2
 - **GCC and make** on Linux x86-64. The assembly in the lessons comes from GCC 13.3
-- **Python 3.9 or later**, for the Python script in Module 9
+- **Python 3.9 or later**, from Module 9 on
+- **GDB and strace**, for Module 14
 
 ## Modules
 
@@ -35,7 +36,9 @@ You need:
 | 10 | [Headless Mode](modules/10-headless/README.md) | Triage a folder of binaries with one command |
 | 11 | [Diffing & Comparison](modules/11-diffing/README.md) | Find what changed between two versions |
 | 12 | [Anti-RE](modules/12-anti-re/README.md) | Get past basic obfuscation and anti-debugging |
-| 13 | [Capstone](modules/13-capstone/README.md) | Analyze a binary nobody has explained to you |
+| 13 | [Recognizing Algorithms](modules/13-algorithms/README.md) | Spot CRC-32, RC4, Base64, and hashed names |
+| 14 | [Dynamic Analysis](modules/14-dynamic-analysis/README.md) | Confirm in GDB what you read in Ghidra |
+| 15 | [Capstone](modules/15-capstone/README.md) | Take apart a practice sample, then a real binary |
 
 [PLAN.md](PLAN.md) has the full curriculum and the reasoning behind it.
 
