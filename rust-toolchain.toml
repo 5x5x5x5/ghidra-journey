@@ -1,0 +1,5 @@
+# The Rust modules (R1 to R5) quote addresses and decompiler output from this
+# version. rustup reads this file and picks the right toolchain by itself.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"

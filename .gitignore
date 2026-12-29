@@ -35,6 +35,18 @@ modules/*/exercises/runtime_target
 modules/*/exercises/gj-settings.txt
 modules/*/exercises/field_sample
 modules/*/exercises/*.task
+modules/*/exercises/ledger
+modules/*/exercises/ledger_named
+modules/*/exercises/phrasebook
+modules/*/exercises/phrasebook_named
+modules/*/exercises/telegram
+modules/*/exercises/telegram_named
+modules/*/exercises/workshop
+modules/*/exercises/workshop_named
+modules/*/exercises/workshop_fast
+modules/*/exercises/courier
+modules/*/exercises/*.parcel
+*.fidb
 
 # Built by the "Going Further" exercises
 modules/*/exercises/switches_clang
