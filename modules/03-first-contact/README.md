@@ -184,13 +184,66 @@ Import `call_chain` into your project and analyze with defaults. Then complete e
 3. Expand **Labels** — what do you find there?
 4. Look in the Symbol Tree for the global variables `g_records_processed` and `g_errors_encountered`. What section are they in?
 
+### Checkpoints
+
+Done, or stuck? Compare your results.
+
+<details>
+<summary>Show the results</summary>
+
+- **Task 1**: `validate_input` rejects empty input, input over 64 characters, and anything except digits, commas, spaces, tabs, and minus signs. `parse_data` turns the text into numbers with `strtol`. `transform` adds up the numbers by a rule. `output_result` prints the total, with a different message for negative and zero. `cleanup` frees a buffer and prints two counters
+- **Task 2**: `main` prints the banner. The parse error is in `parse_data`
+- **Task 3**: seven blocks. The loop header is the one near the end that does `CMP` and `JL`. The function jumps straight to that check first, and only then into the body
+- **Task 5**: 41 functions, six of them yours. Most of the rest are library stubs. The two globals are in `.bss`, because they start at zero
+
+</details>
+
 ### Check Your Understanding
 
 - You followed five function calls. Without looking at the source code, can you describe what each function does based solely on what you saw in the Decompiler?
+
+  <details>
+  <summary>Answer</summary>
+
+  The checkpoints above have a short version. If your description of `transform` was "multiplies even numbers by 7 and adds them, subtracts odd ones," you've read it exactly right.
+
+  </details>
+
 - When you renamed a variable in `validate_input`, did the Decompiler in `main` change? Why or why not? (Hint: variable scope.)
+
+  <details>
+  <summary>Answer</summary>
+
+  No. A parameter or local variable belongs to one function. `main` has its own variable holding the same pointer, with its own name. A *function* name is different: there's only one, so renaming it changes every place that calls it.
+
+  </details>
+
 - In the Function Graph for `transform`, how does the graph structure correspond to the loop and the if/else in the source? Can you identify which edge is the "loop back" edge?
+
+  <details>
+  <summary>Answer</summary>
+
+  The even/odd test ends in two edges, one to the multiplication and one to the subtraction. They meet again at the block that increments `i`. The loop-back edge goes from the `JL` in the check block **up** to the start of the body. An edge that goes up is almost always a loop.
+
+  </details>
+
 - What is the difference between an **end-of-line comment** and a **plate comment**? When would you use each?
+
+  <details>
+  <summary>Answer</summary>
+
+  An end-of-line comment belongs to one instruction. Use it for a detail, like what a constant means. A plate comment is a box above the code. Use it for a whole function: what it does, what its parameters are, and how sure you are.
+
+  </details>
+
 - You found `"Parse error near:"` via Defined Strings and traced it to `parse_data`. How would this technique help with an unknown binary where you have no source code?
+
+  <details>
+  <summary>Answer</summary>
+
+  It works the same way, and there it's often your best starting point. An error message tells you what the code around it was trying to do. Follow the cross-reference and you're inside the parser, the network code, or the license check, without reading anything else first.
+
+  </details>
 
 ## Further Reading
 

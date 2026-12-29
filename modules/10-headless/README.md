@@ -214,14 +214,75 @@ Both scripts run sequentially on the same binary. This one uses `-process`, beca
 **Task 4 — Open Results in the GUI**:
 After headless analysis, the binaries are in the Ghidra project with full analysis. Open the GUI, open the project at `~/ghidra-projects/HeadlessExercise`, and double-click any binary. All analysis is already done — you can browse immediately without waiting for analysis.
 
+### Checkpoints
+
+Done, or stuck? Compare your results.
+
+<details>
+<summary>Show the results</summary>
+
+- `mini_server_stripped` has the most functions (21) and the most interesting strings (5)
+- `script_target` has the most dangerous calls (4)
+- For manual analysis, `script_target` is a good first choice: it's small, and it has more dangerous calls than all the others together
+- A stripped `script_target` still gives you 4 dangerous calls. `strcpy` and the others are imports, and stripping can't remove those names. The number of functions drops from 13 to 10, because Ghidra misses `main`, `cmd_status`, and `legacy_report`, which nothing calls directly
+
+</details>
+
 ### Check Your Understanding
 
 - What's the difference between `-import` and `-process`? When would you use each?
+
+  <details>
+  <summary>Answer</summary>
+
+  `-import` reads a file from disk, adds it to the project, and analyzes it. `-process` works on a program that's already in the project. Import once, then process as often as you like, because the slow part is already done.
+
+  </details>
+
 - Your script calls `askString()` twice, and you pass one argument on the command line. What happens?
+
+  <details>
+  <summary>Answer</summary>
+
+  The first call gets the argument. The second one has nothing left, and in headless mode there's nobody to ask, so the script stops with an error. Pass one argument for each question, in the same order.
+
+  </details>
+
 - `batch_audit.java` reports 0 dangerous calls for a binary. List three reasons that could be wrong. (Hint: look at how it finds them, and think about static linking and `-O2`)
+
+  <details>
+  <summary>Answer</summary>
+
+  Any three of these. The binary is statically linked and stripped, so `strcpy` has no name. It was built with `-O2`, so the call is `__strcpy_chk`, or the compiler replaced it with a few `MOV`s. The author wrote their own copy loop. The function that contains the call was never found, because it's only reached through a pointer. Or the binary is packed, and Ghidra never saw the real code.
+
+  </details>
+
 - You have 100 firmware binaries to triage. You want to find which ones make network connections. How would you set up a headless pipeline for this?
+
+  <details>
+  <summary>Answer</summary>
+
+  Write a script that lists each program's imported functions and reports any of `socket`, `connect`, `bind`, `listen`, `accept`, `send`, and `recv`. Also collect strings that look like addresses or URLs. Run it with `-import <directory> -recursive -postScript YourScript.java`, send the output to a file, and filter it. For static binaries, look for the system calls instead: `connect` is number 42 on x86-64. Firmware often runs on ARM or MIPS, so check that Ghidra picked the right processor.
+
+  </details>
+
 - Why might you use `-noanalysis` when importing, and then `-process` separately?
+
+  <details>
+  <summary>Answer</summary>
+
+  Importing takes seconds, and analysis can take hours. Import everything first and run a cheap script to pick the interesting files, then analyze only those. It also lets you change analysis options first, or retry one file that failed without importing it again.
+
+  </details>
+
 - How does headless mode's `-postScript` interact with multiple binaries? Does the script run once or once per binary?
+
+  <details>
+  <summary>Answer</summary>
+
+  Once per binary, after that binary's analysis. A script starts from scratch each time, so it can't add up totals in a variable. Print one line per file and combine them afterward, like the `SUMMARY` lines in this module.
+
+  </details>
 
 ## Further Reading
 

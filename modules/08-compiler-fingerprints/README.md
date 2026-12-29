@@ -24,6 +24,8 @@ CALL qword ptr [->__libc_start_main]
 
 Ghidra labels the entry point as `entry` (or `_start`, if the symbols are still there). Navigate there, look at the first `LEA` before the `CALL __libc_start_main`, and the address loaded into RDI is `main`. Navigate to it and rename it.
 
+If the operand says `LAB_` instead of `FUN_`, Ghidra disassembled the code but didn't make a function of it. That's common in optimized binaries, because nothing calls `main` directly. Go to the label, press F (Create Function), and carry on.
+
 This technique works for any ELF binary compiled with GCC or Clang against glibc. It can fail for:
 - Stripped static binaries, where the call goes to an unnamed `FUN_` instead of `__libc_start_main`. The shape is the same, though, so look for the first argument (RDI) of the one call `entry` makes
 - Go, Rust, or other language runtimes with different startup sequences
@@ -229,12 +231,59 @@ Import all four binaries and analyze with defaults. For each construct, compare 
 1. Open Window > Functions in each binary and compare the counts
 2. Which function is missing from the optimized builds? (Only one of ours is gone.) Any other differences come from the library: the optimized builds call `__printf_chk` instead of `printf`, a hardened version that Ubuntu's GCC switches to when optimization is on
 
+### Checkpoints
+
+Done, or stuck? Compare your results.
+
+<details>
+<summary>Show the results</summary>
+
+- **Task 1**: at `-O0`, `status_text` compares 503 first and works from there. At `-O2` it starts with 418, in the middle of the values, so each comparison rules out about half of them
+- **Task 2**: at `-O0`, `clamp` has no conditional jumps and two `CMOV`s, and `clamp_if` has two jumps and no `CMOV`. At `-O2` both have two `CMOV`s, and you can't tell them apart
+- **Task 3**: `remainder_by` uses `IDIV`. Its divisor is only known at runtime, so there's no constant to precompute. The decompiler shows `% 7`. The `CSWTCH` array starts with 100, 50, 25, 10
+- **Task 4**: `square` is `static`, so at `-O2` it's gone
+- **Task 5**: two multiplications inside the loop at `-O0`. At `-O2`, one before the loop and one inside
+- **Task 6**: `square`
+
+</details>
+
 ### Check Your Understanding
 
 - You see `IMUL RDX, RDX, 0x66666667` followed by shifts. What operation is this likely performing? How would you find out the divisor without doing the math?
+
+  <details>
+  <summary>Answer</summary>
+
+  A signed division by 5 or by a multiple of 5. The shift afterward decides which: with this constant, one extra bit means 5, two mean 10, three mean 20. The easy way is to look at the decompiler, which works it out and shows `/ 10`. Or try it: run the arithmetic on a number like 1000 and see what comes back.
+
+  </details>
+
 - A function you expected to find doesn't exist in the Symbol Tree. What happened to it?
+
+  <details>
+  <summary>Answer</summary>
+
+  It was inlined, or removed because nothing used it. If the binary is stripped, it may also be there under a `FUN_` name. Search for a constant or a string you know the function uses. If it was inlined, you'll find that inside its caller.
+
+  </details>
+
 - You see `JMP qword ptr [RAX*0x8 + 0x402000]` — what C construct likely generated this? What does it tell you about whether the binary is position-independent?
+
+  <details>
+  <summary>Answer</summary>
+
+  A `switch` with a jump table: RAX is the case number, and each entry is 8 bytes. The table holds complete addresses and has a fixed address itself (`0x402000`), so the binary is **not** position-independent. A PIE binary usually stores offsets from the table instead.
+
+  </details>
+
 - In a stripped, statically linked binary, how would you distinguish the programmer's functions from the hundreds of library functions? What clues would you use?
+
+  <details>
+  <summary>Answer</summary>
+
+  Follow `main` and the interesting strings. Use addresses: the author's functions tend to sit together near the start of `.text`. Use style: libc is compiled with high optimization and has hand-written assembly with vector instructions, and the author's code often looks simpler. And build a Function ID database from the same libc version, so that Ghidra can name the library functions for you.
+
+  </details>
 
 ## Further Reading
 

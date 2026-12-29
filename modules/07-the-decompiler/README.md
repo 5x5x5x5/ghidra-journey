@@ -146,13 +146,69 @@ Import `crypto_tool` (the stripped binary) and analyze with defaults. Your goal:
 2. Read the decompiler output for `main` now — can you follow the encrypt/decrypt workflow?
 3. Pick the most complex function (the CBC encrypt or decrypt). Compare your annotated version to the raw output. The transformation should be dramatic
 
+### Checkpoints
+
+Done, or stuck? Compare your results.
+
+<details>
+<summary>Show the results</summary>
+
+Addresses are from GCC 13. The names are the ones in the source.
+
+- **Task 1**: `main` is `FUN_00101a7f`
+- **Task 2**: `print_hex` is `001018e9`. The message with "data length" is in the encryption function (`00101672`), and the one with "ciphertext length" is in the decryption function (`001017ac`)
+- **Task 3**: both take a context, an input buffer, a length, and an output buffer, and return 0 on success
+- **Task 4**: `init_context` is `001019b9`. The struct is `key` (uchar[16], 0), `rounds` (uint, 0x10), `block_count` (uint, 0x14), and `iv` (uchar[8], 0x18). Total 0x20
+- **Task 5**: block encrypt is `001014e5`, block decrypt is `001015a2`, and both call the round function at `001014a7`
+
+</details>
+
 ### Check Your Understanding
 
 - What was the single change that most improved the decompiler output? Was it function signatures, struct types, or variable renaming?
+
+  <details>
+  <summary>Answer</summary>
+
+  For most people it's the struct. It turns every `*(undefined4 *)((long)pvVar1 + 0x10)` in several functions into a named field at once. Signatures come second and make the struct spread, because they carry its type into the callees. Renaming doesn't change what the decompiler understands, only what you do.
+
+  </details>
+
 - The Feistel round function uses bit rotations (`(x << 7) | (x >> 25)`). How did the decompiler show this before and after you applied the correct types?
+
+  <details>
+  <summary>Answer</summary>
+
+  As `x << 7 | x >> 0x19`, before and after. C has no rotate operator, so that's how a rotation looks in C. 0x19 is 25, and 7 + 25 = 32: when the two shifts add up to the size of the value, it's a rotation. Several of them mixed with XOR and addition is a strong hint that you're looking at a cipher or a hash.
+
+  </details>
+
 - When you typed the context parameter as `CryptoContext *`, did the decompiler automatically figure out that fields like `ctx->rounds` are `uint32_t`? Or did you need to define the struct first?
+
+  <details>
+  <summary>Answer</summary>
+
+  You have to define the struct first. Ghidra can't invent a field name. It can guess part of the layout, though: right-click the variable and choose Auto Create Structure, and Ghidra builds one from the offsets this function uses. You then fix the types and names.
+
+  </details>
+
 - If you give a function the wrong signature (wrong number or types of parameters), what happens to the decompiler output? (Try it — you can always undo with Ctrl-Z)
+
+  <details>
+  <summary>Answer</summary>
+
+  With too few parameters, values the function uses seem to come from nowhere and show up as `in_RSI` or `in_EDX`. With too many, callers pass leftover register contents that make no sense. With a wrong return type, a result disappears or a meaningless one appears. Those are also the signs that Ghidra's *own* guess is wrong.
+
+  </details>
+
 - Why does iterative annotation work? What information does each step give the decompiler that it couldn't figure out on its own?
+
+  <details>
+  <summary>Answer</summary>
+
+  The decompiler can only use what's in the binary, and types and names aren't. Every fact you add is one it couldn't know, and it applies that fact everywhere at once. That exposes the next thing worth fixing. A signature gives types to variables, the types show you field accesses, and the fields tell you what the function is for.
+
+  </details>
 
 ## Further Reading
 

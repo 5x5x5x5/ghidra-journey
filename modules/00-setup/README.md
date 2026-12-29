@@ -126,8 +126,31 @@ This compiles a small C program called `hello`. Nothing fancy — it prints a me
 After completing the exercise, you should be able to answer:
 
 - Where does Ghidra place you when you first open the CodeBrowser? (Hint: it depends on whether it finds a `main` symbol.)
+
+  <details>
+  <summary>Answer</summary>
+
+  On `main`. The first time you open a program, Ghidra looks for a short list of names, and `main` is near the top. `hello` isn't stripped, so the name is there. In a stripped binary there's no `main` to find, and you land on `entry` instead.
+
+  </details>
+
 - How many functions did Ghidra identify in this tiny binary? Why are there more than the one function you wrote?
+
+  <details>
+  <summary>Answer</summary>
+
+  18, if you use GCC 13. Seven are real functions, and only `main` is yours. The others (`_start`, `_init`, `_fini`, and a few helpers) are startup code that GCC links into every program. The remaining eleven are thunks: small stubs that forward to library functions such as `printf`.
+
+  </details>
+
 - What's the address of the `main` function? What's the address of the string?
+
+  <details>
+  <summary>Answer</summary>
+
+  With GCC 13, `main` is at `00101169` and the first message is at `00102008`. Another compiler version may give you slightly different numbers. The `001` at the start comes from Ghidra, not from the file: this kind of binary has no fixed address, so Ghidra picks `00100000` as a base. Module 14 comes back to that.
+
+  </details>
 
 ## The CodeBrowser at a Glance
 

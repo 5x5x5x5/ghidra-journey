@@ -160,14 +160,76 @@ Import all three into the same Ghidra project. Open each one, analyze it with de
 1. Describe every difference between v1 and v2 in a few lines, as if you were writing release notes
 2. Compare with the comment at the top of `cipher_v2.c`. One item on that list can't be seen in the stripped binaries at all. Which one, and why?
 
+### Checkpoints
+
+Done, or stuck? Compare your results.
+
+<details>
+<summary>Show the results</summary>
+
+- **Task 2**: the 20-byte difference is the build ID, in `.note.gnu.build-id`. It's a hash of the file's contents, so any change alters it. The two single bytes are the key, `0x5A` in v1 and `0x3C` in the rekeyed build, once in encode and once in decode
+- **Task 3**: at the addresses of your functions, `cipher_v2` has something else, often the middle of another function. F3 would have put your names there
+- **Task 4**: encode, decode, `main`, and one new function didn't get a name
+- **Task 5**: besides the key, the encode function now writes a zero byte after the output. The new function computes a checksum, compares it with an expected value, and prints an error if they differ. `main` calls it when you pass a third argument to `decode`
+- **Task 6**: the renamed function, `encode_buffer` to `transform_buffer`. The binaries are stripped, so neither name is in them
+
+</details>
+
 ### Check Your Understanding
 
 - You diffed two versions and found that one function has a different constant value. What kinds of changes could this represent? (Hint: keys, buffer sizes, error codes, ...)
+
+  <details>
+  <summary>Answer</summary>
+
+  A key, a buffer size, a limit, a timeout, a port, an error code, a version number, or a struct that grew (which changes `malloc` sizes and offsets). To find out, see where the value goes. If it's in an XOR, it's probably a key. If it's compared with a length, it's a limit, and a changed limit in a security update deserves a close look.
+
+  </details>
+
 - A function was recompiled and does the same thing, but the compiler picked different registers. What does Program Diff show? What would BSim show?
+
+  <details>
+  <summary>Answer</summary>
+
+  Program Diff shows different bytes all through the function, because the register is part of the instruction's encoding. BSim shows a very high similarity, because it works on the data flow after decompilation, where register names no longer exist. In between, Function Comparison can ignore operand registers.
+
+  </details>
+
 - v2 writes a null terminator after the encoded text and v1 doesn't. Is that a bug in v1? (Look at how each version prints the result.) What would you need to know before you called it a vulnerability?
+
+  <details>
+  <summary>Answer</summary>
+
+  Not by itself. v1 prints with `%.*s` and passes the length, so it never looks for a terminator. It would be a bug if some other code treated that buffer as an ordinary string. Before you call it a vulnerability, you'd need to show that such code exists, that an attacker can reach it, and what they'd gain.
+
+  </details>
+
 - A malware author releases a new variant that does the same thing but was compiled with a different compiler. Which comparison tool would you use?
+
+  <details>
+  <summary>Answer</summary>
+
+  BSim. A different compiler changes nearly every instruction, so anything that compares bytes or mnemonics finds little. Version Tracking can still help through shared strings and unusual constants. Once BSim proposes pairs, check them in Function Comparison, in the decompiler view.
+
+  </details>
+
 - When transferring analysis from v1 to v2, what could go wrong? When would transferred annotations be incorrect?
+
+  <details>
+  <summary>Answer</summary>
+
+  A name can end up on the wrong function, especially a small one, because short functions often look alike. A correct match can carry an outdated comment: "key is 0x5A" is wrong in v2. A struct may have gained a field, so every offset after it is off. Treat transferred comments as claims about the *old* version until you've checked them.
+
+  </details>
+
 - You have a library of 500 analyzed malware samples and receive a new sample. How would you use BSim to check if it shares code with any previous sample?
+
+  <details>
+  <summary>Answer</summary>
+
+  Generate BSim signatures for the 500 samples and store them in one database. Analyze the new sample, then query the database with its functions and sort by similarity. Leave out tiny functions and well-known library code, which match everything. A few large, unusual functions in common mean more than a hundred small ones. Shared code isn't proof of a shared author, though. People copy code, and leaked source code spreads.
+
+  </details>
 
 ## Further Reading
 

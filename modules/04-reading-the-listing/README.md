@@ -260,14 +260,77 @@ Import **both** binaries. Analyze with defaults. Work through them side by side 
 3. What variable names does Ghidra assign? (`local_XX` instead of the source names)
 4. Match three `local_XX` names to the source names in the debug build. Remember the off-by-8 rule
 
+### Checkpoints
+
+Done, or stuck? Compare your results.
+
+<details>
+<summary>Show the results</summary>
+
+- **Task 1**: `classify_temp` stores `celsius` at `[RBP - 0x4]`, below the stack pointer, in the red zone. `main` reserves `0xc0` (192) bytes and ends with `LEAVE` and `RET`
+- **Task 2**: 0, `0x13` (19), and `0x22` (34). For whole numbers, `celsius < 20` and `celsius <= 19` are the same thing. The jumps are `JNS`, `JG`, and `JG`, the opposite of the source, because they jump *over* the `return`
+- **Task 3**: the counter starts at 0, and the scale factor is 4. The backward jump is a `JL`. `main` can use the one-instruction form because its array sits at a fixed distance from RBP. `sum_above_threshold` gets a pointer, and has to load that first
+- **Task 5**: four jumps for the `&&` chain (`JS`, `JGE`, `JS`, `JGE`), all to the same place. In the `||`, the `JZ` goes to `return -1`, and the `JNZ` skips over it to `return 0`
+- **Task 6**: six arguments in registers, two pushed. The eighth is pushed first
+- **Task 7**: as `param_4`, at the end. The three doubles go in XMM registers, and Ghidra numbered those first, even though the pointer is the first argument in the calling convention
+
+</details>
+
 ### Check Your Understanding
 
 - What's the difference between `CMP` and `TEST`? When does the compiler use each?
+
+  <details>
+  <summary>Answer</summary>
+
+  `CMP` subtracts and throws the result away. `TEST` does an AND and throws the result away. Both only set flags. `CMP` compares two values. `TEST EAX, EAX` is the usual way to ask "is it zero?" or "is it negative?", and `TEST` with a constant checks single bits.
+
+  </details>
+
 - When you see `[RBP + RAX*0x4 + offset]`, what does the `*0x4` tell you about the data type?
+
+  <details>
+  <summary>Answer</summary>
+
+  Each element is 4 bytes, so `int`, `unsigned int`, or `float`. Look at the next instruction to tell them apart: a float is loaded into an XMM register.
+
+  </details>
+
 - How can you tell a loop from an if/else by looking at jump directions in the Listing?
+
+  <details>
+  <summary>Answer</summary>
+
+  A loop has a jump to a **lower** address. An if/else only jumps forward. Many loops also start with a forward jump, straight to the check at the bottom, so look for the pair.
+
+  </details>
+
 - Why does `make_point` have a hidden first parameter? Where does that parameter come from?
+
+  <details>
+  <summary>Answer</summary>
+
+  `struct Point` is 24 bytes. Structs over 16 bytes don't fit in the return registers, so the caller reserves the space and passes its address as a hidden first argument, in RDI. `make_point` fills it in and returns the same address in RAX.
+
+  </details>
+
 - A function has `SUB RSP, 0x80` in its prologue. Roughly how many local variables might it have?
+
+  <details>
+  <summary>Answer</summary>
+
+  That's 128 bytes: up to 32 ints, or 16 pointers, or one large buffer. It's an upper limit, not a count. Padding, the stack canary, and saved arguments take space too. Count the distinct `local_` offsets to get closer.
+
+  </details>
+
 - In the non-debug build, Ghidra still correctly identifies all six functions. Why? (Hint: the binary isn't stripped — symbols are still present. What would change if you stripped it?)
+
+  <details>
+  <summary>Answer</summary>
+
+  Debug information (`-g`) and symbols are separate things. Without `-g` you lose variable names and types, but function names are in the symbol table, and that's still there. After `strip` the names would become `FUN_...`. Ghidra would still find the functions themselves, by following the calls from `main`.
+
+  </details>
 
 ## Further Reading
 

@@ -122,9 +122,40 @@ For each binary, read the decompiler output for `classify_number` and `score_val
 ### Check Your Understanding
 
 - Why does the same source code produce different disassembly at different optimization levels?
+
+  <details>
+  <summary>Answer</summary>
+
+  The C standard says what a program must do, not which instructions must do it. At `-O0`, GCC translates one statement at a time and keeps every variable in memory. At higher levels it may use any instructions that give the same result, so it keeps values in registers, removes repeated work, and merges functions.
+
+  </details>
+
 - If a function you wrote doesn't appear in the Symbol Tree, what might have happened?
+
+  <details>
+  <summary>Answer</summary>
+
+  It was probably inlined into its callers, and nothing else needed the standalone copy. That's what happened to `double_it`. Other possibilities: nobody called it and it was dropped, the binary is stripped so it's there under a `FUN_` name, or Ghidra never found it because it's only reached through a pointer.
+
+  </details>
+
 - `score_value` loses about half its basic blocks from `-O0` to `-O2`, but `classify_number` keeps nearly all of them. Why can the compiler simplify one and not the other? (Hint: find the loop in `score_value` at `-O2`, and look for a `CMOV` instruction.)
+
+  <details>
+  <summary>Answer</summary>
+
+  The loop in `score_value` adds the same amount on every pass, so the compiler replaces it with one multiplication. One of the `if`s becomes a `CMOV`, which picks a value without jumping. Fewer jumps means fewer blocks. `classify_number` returns a different string for each case, and GCC still gives each case a block of its own. There's nothing to merge.
+
+  </details>
+
 - The decompiler shows C-like code, but it's not your original C. What's different? What information was lost during compilation?
+
+  <details>
+  <summary>Answer</summary>
+
+  Comments, macros, and most names are gone. (Function names survive here only because the binary isn't stripped.) Types are guesses based on how values are used. `for` loops may come back as `while` or `do`, and constants show up as plain numbers. The behavior is all there. The author's intent isn't.
+
+  </details>
 
 ### Going Further
 

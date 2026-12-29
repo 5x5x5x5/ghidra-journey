@@ -207,9 +207,40 @@ Import all four into your Ghidra project and analyze with defaults. For each bin
 ### Check Your Understanding
 
 - In the stripped-and-static build (`target_bare`), you have no function names and no library labels. What information *do* you have to work with? (Hint: strings and cross-references.)
+
+  <details>
+  <summary>Answer</summary>
+
+  Strings, and the code that refers to them. Also the entry point, the section layout, the compiler version in `.comment`, and system calls, which can't be hidden behind a library name. In practice you start from a string that looks like the author's and follow its cross-references.
+
+  </details>
+
 - Why does `nm -D` still show symbols on a stripped dynamically-linked binary, but `nm` shows nothing?
+
+  <details>
+  <summary>Answer</summary>
+
+  They read two different tables. `nm` reads `.symtab`, which exists for debugging and linking, and `strip` removes it. `nm -D` reads `.dynsym`, which lists what the program needs from shared libraries. The loader uses it to start the program, so it can't be removed.
+
+  </details>
+
 - If you were triaging 50 unknown binaries, which single recon tool would give you the most information in the least time?
+
+  <details>
+  <summary>Answer</summary>
+
+  There's no single right answer, but `strings` is hard to beat: messages, paths, and URLs often tell you what a program is for. Its weakness is that it finds nothing in packed or encoded binaries. So add `file` (static or dynamic, stripped or not), and treat "almost no strings" as a finding too.
+
+  </details>
+
 - A statically linked binary has hundreds of functions. How would you find the ones written by the program's author versus the ones from libc?
+
+  <details>
+  <summary>Answer</summary>
+
+  Start at `main` and follow the calls, because the author's code is what `main` calls directly. Follow strings that clearly aren't from libc. Look at addresses as well: the linker usually places the author's object files next to each other, near the start of `.text`, with libc after them. Module 8 adds Function ID, which can recognize library functions if you have a database for that library.
+
+  </details>
 
 ## Further Reading
 

@@ -170,13 +170,69 @@ Import **only `mini_server_stripped`** first. Analyze with defaults. Your goal i
 2. Compare the function names Ghidra shows in the unstripped version to the names you assigned
 3. How close were you? Did the strings and XREFs guide you to the right understanding?
 
+### Checkpoints
+
+Done, or stuck? Compare your results.
+
+<details>
+<summary>Show the results</summary>
+
+Addresses are from GCC 13. The names are the ones in the source.
+
+- **Task 1**: `main` is `FUN_00101d01`
+- **Task 2**: `main` calls `print_banner` (`00101b25`), `log_info` (`0010134a`), `accept_connection` (`00101417`), `process_request` (`0010196b`), `close_connection` (`0010162f`), and `print_stats` (`00101b85`). The deepest path through the program's own code is three levels: `accept_connection`, then `log_warning`, then `log_message`
+- **Task 3**: the version string is used by `print_banner` and `handle_status`. The dispatcher, `route_request`, is `00101907`. The logger, `log_message`, is `001012a9`
+- **Task 4**: three functions call the logger, and all three are wrappers: `log_info`, `log_warning`, and `log_error`. The global that goes down again in `close_connection` counts open connections. The other one counts all connections ever accepted, and provides their IDs
+- **Task 5**: six blocks. The three possible targets are the handlers for `/status`, `/echo/`, and everything else
+
+</details>
+
 ### Check Your Understanding
 
 - How did you identify `main` from the stripped binary? Could this technique fail?
+
+  <details>
+  <summary>Answer</summary>
+
+  It's the first argument to `__libc_start_main`, which `entry` calls. That works for nearly every C program on Linux. It fails when there's no such call: most Go programs, anything else written without libc, and packed files, where `entry` belongs to the unpacker. In a Rust program you do find a `main`, but it's only a stub that starts the language runtime.
+
+  </details>
+
 - Which single reconnaissance technique (strings, XREFs, or call graphs) was most useful for understanding this binary? Why?
+
+  <details>
+  <summary>Answer</summary>
+
+  Usually strings, because this program prints about everything it does. But a string only tells you something once you follow its cross-reference to the code. The call graph helps most afterward, to see how the pieces fit. With malware that hides its strings, the order is often reversed.
+
+  </details>
+
 - The request dispatcher uses function pointers. How did this appear in the disassembly? Could you determine the possible targets of the indirect call?
+
+  <details>
+  <summary>Answer</summary>
+
+  As a `CALL` through a register, and as three `LEA` instructions in the dispatcher that load function addresses instead of calling them. Yes, you can list the targets here, because every address the dispatcher can return is right there in the code. You can't tell which one a given request uses without knowing the path.
+
+  </details>
+
 - If this were a real server binary with 500 functions, how would you prioritize which functions to analyze first?
+
+  <details>
+  <summary>Answer</summary>
+
+  Start where untrusted data comes in: functions that call `recv` or `read`, and whatever they pass it to. Then functions with telling strings (login, command, update). Then hubs with many callers, because naming one of those improves dozens of others. Leave small functions with one caller and no strings for last.
+
+  </details>
+
 - What's the difference between a "star" pattern and a "fan-out" pattern in the call graph? Which did you see for the logging function versus `main`?
+
+  <details>
+  <summary>Answer</summary>
+
+  In a star, many functions call one: that's a utility, like the logger. In a fan-out, one function calls many: that's a coordinator, like `main`. Name the star first, because its name then appears in all of its callers.
+
+  </details>
 
 ## Further Reading
 

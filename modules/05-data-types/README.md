@@ -200,13 +200,65 @@ Import `network_structs` and analyze with defaults. The exercise has three phase
 2. How many lines changed? How much more readable is the result?
 3. Did applying types to one function improve the decompiler output for *other* functions that use the same types?
 
+### Checkpoints
+
+Done, or stuck? Compare your results.
+
+<details>
+<summary>Show the results</summary>
+
+- **Phase 1**: the stride is 0x20 (32), made with `SHL RAX, 0x5`
+- **Phase 3**: `RouteEntry` is `network` (uint32, 0), `netmask` (uint32, 4), `gateway` (uint32, 8), `metric` (uint16, 0xc), and `iface` (char[16], 0xe). That's 30 bytes, and 2 bytes of padding make it 32
+- **Phase 4**: other functions improve only where they use something you typed, such as `g_packet` or `g_route_table`. `print_packet` stays raw until you give it a signature
+
+</details>
+
 ### Check Your Understanding
 
 - In `fill_global_packet`, the offsets to the `src.ip` and `dst.ip` fields differ by 8 bytes. But `Endpoint` only has a 4-byte `ip` and a 2-byte `port` — where do the extra 2 bytes come from?
+
+  <details>
+  <summary>Answer</summary>
+
+  Padding. `Endpoint` holds a 4-byte `ip`, so each `Endpoint` has to start at a multiple of 4. The fields add up to 6 bytes, and the compiler adds 2 unused ones to reach 8. Ghidra does the same once you tick **pack**.
+
+  </details>
+
 - Why does `create_heap_packet` access fields differently (using `->`) than `fill_stack_packet` (using `.`)? How does this look in the assembly — is there an actual difference?
+
+  <details>
+  <summary>Answer</summary>
+
+  In C the difference is whether you have a pointer or the struct itself. In assembly, the field offsets are the same, and only the base differs. The heap version loads the pointer into a register and writes to `[RAX + 0x10]`. The stack version writes to a fixed distance from RBP, because the compiler knows where the struct is.
+
+  </details>
+
 - In `lookup_route`, how is the loop index scaled? What does it tell you about `sizeof(RouteEntry)`?
+
+  <details>
+  <summary>Answer</summary>
+
+  It's shifted left by 5, which multiplies by 32. So `sizeof(RouteEntry)` is 32. The fields add up to only 30, which tells you there are 2 bytes of padding.
+
+  </details>
+
 - When you applied the struct in `create_heap_packet`, did Ghidra work out the parameter type of `print_packet` too? Why or why not?
+
+  <details>
+  <summary>Answer</summary>
+
+  No. Types flow from variable to variable *inside* a function. From one function to another they go only through the function's signature, and you haven't changed `print_packet`'s. Set its parameter to `NetworkPacket *` with Edit Function Signature, and both `print_packet` and every caller get better.
+
+  </details>
+
 - If you were analyzing a real binary with no source code, how would you determine the size and layout of an unknown struct? What clues would you look for?
+
+  <details>
+  <summary>Answer</summary>
+
+  For the size: the argument to `malloc` or `memset`, and the stride when it's in an array. For the layout: collect every offset used with the same pointer, in every function that gets it. The access width gives you the field size. How the value is used gives you the type: passed to `strlen` means a string, called means a function pointer, compared with a few small numbers means an enum. Unexplained gaps are padding, or fields you haven't seen used yet.
+
+  </details>
 
 ## Further Reading
 

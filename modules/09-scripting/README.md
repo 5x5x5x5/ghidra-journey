@@ -262,13 +262,66 @@ This script demonstrates a practical malware analysis technique: brute-forcing s
 - The script skips executable memory. Malware often builds encoded strings on the stack, with the bytes sitting inside `MOV` instructions. Why would this script miss those even if it did search the code?
 - Modify the script to try multi-byte XOR keys (e.g., 2-byte keys: try all 65,535 combinations). Where would you limit the search to keep runtime reasonable?
 
+### Checkpoints
+
+Done, or stuck? Compare your results.
+
+<details>
+<summary>Show the results</summary>
+
+- **Script 1**: `legacy_report` is the dead code. The `cmd_` functions are called through the `g_commands` table, so the program holds pointers to them but has no direct call. `main` is called by `__libc_start_main`, inside libc
+- **Script 2**: `cmd_greet` overflows its 32-byte buffer when the argument is longer than 24 characters. The `strcat` does that, not the `strcpy`, which copies a fixed text. `cmd_config` overflows 96 bytes with an argument over 52 characters. `cmd_ask` overflows 16 bytes with an answer over 15. The `strcpy` in `call_chain` is safe: the buffer comes from `malloc(strlen(raw_input) + 1)`
+- **Script 3**: `/var/lib/script_target/session.key` and `maintenance mode enabled` with key 0x5C, and `telemetry.example.invalid` with key 0xA7
+- **Script 3, last question on strings in code**: the bytes aren't next to each other. Each `MOV` holds a few of them, with opcodes in between
+
+</details>
+
 ### Check Your Understanding
 
 - What's the difference between the Flat API (`getFirstFunction()`) and the Program API (`currentProgram.getFunctionManager().getFunctions(true)`)? When would you use each?
+
+  <details>
+  <summary>Answer</summary>
+
+  The Flat API is a set of shortcuts for scripts, such as `getFirstFunction()` and `getBytes()`. It stays stable between Ghidra versions and is enough for most jobs. The Program API is what Ghidra itself uses. It's larger and changes more often, but it gives you what the shortcuts leave out: iterators over a range, managers for symbols and types, and more options. Start with the first, and use the second when you run into its limits.
+
+  </details>
+
 - The Function Census script calls `monitor.checkCancelled()` in the loop. What happens if you remove this check?
+
+  <details>
+  <summary>Answer</summary>
+
+  The script still works, but the Cancel button doesn't. On a binary with 50,000 functions, you'd have to wait until it finishes. The check costs almost nothing, so put it in every loop that can run for a while.
+
+  </details>
+
 - The Dangerous Function Finder matches functions by name. What happens in a statically linked binary where `strcpy` is just another function without a symbol? How would you find it then?
+
+  <details>
+  <summary>Answer</summary>
+
+  It finds nothing, and that looks exactly like "no problems." To find `strcpy` without its name, let Function ID identify it from a database for that libc. Or recognize it by behavior: a function with two pointer arguments, copying until it reaches a zero byte, and called from many places. Name it, and the script works again.
+
+  </details>
+
 - The XOR decoder is a brute-force approach. What are its limitations? (Hint: what about multi-byte keys, or encoding schemes more complex than XOR?)
+
+  <details>
+  <summary>Answer</summary>
+
+  It assumes one key byte for the whole string. It misses longer keys, keys that change with the position, and any other cipher. It also relies on English letter statistics, so it's weak on short strings, other languages, and binary data. And it only reads data sections, so strings built up on the stack are out of reach.
+
+  </details>
+
 - You want to write a script that renames all functions matching a pattern. Which API would you use to rename a function?
+
+  <details>
+  <summary>Answer</summary>
+
+  `function.setName(newName, SourceType.USER_DEFINED)`, inside a loop over `currentProgram.getFunctionManager().getFunctions(true)`. The second argument records that a person chose the name, so later analysis won't replace it.
+
+  </details>
 
 ## Further Reading
 

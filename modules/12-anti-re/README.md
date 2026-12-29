@@ -252,13 +252,68 @@ gdb -batch -ex run --args ./crackme_patched openghidra
 3. Import it into Ghidra. How many functions are there, compared with the original? Turn on the Entropy overview
 4. Unpack it with `upx -d` and check that you get the functions back
 
+### Checkpoints
+
+Done, or stuck? Compare your results.
+
+<details>
+<summary>Show the results</summary>
+
+- **Task 2**: if the function returns anything but 0, `main` prints an error and exits
+- **Task 3**: the failure code comes right after the `JZ`. So (a) makes things worse: without the jump, *every* run fails. (b) and (c) both work. In (b), the byte `74` becomes `EB`. The failure branch disappears from the decompiler, because no path leads to it anymore
+- **Task 5**: `main` calls it with 42 and ignores the result
+- **Task 6**: the key is 0x42 and the password is `openghidra`. The decoder script tries all keys and keeps the result that looks most like English. For question 6: arguments go in RDI, RSI, RDX, and RCX, in that order. A key in second place belongs in RSI, and the output pointer moves to RDX
+- **Task 7**: it always points to the same function, and it's set a few instructions earlier, so the decompiler can follow it. It couldn't if the pointer came from a table with a runtime index, from user input, or from a calculation
+- **Task 8**: the flag is `FLAG{ghidra_m4ster}`, encoded with key 0x77
+
+</details>
+
 ### Check Your Understanding
 
 - How did you identify the anti-debug check? What would you look for in a binary you've never seen before?
+
+  <details>
+  <summary>Answer</summary>
+
+  Here, by the string `/proc/self/status`. In an unknown binary, look for calls to `ptrace`, for time functions called twice around a piece of code, for reads of `/proc`, and for an early check in `main` that exits without a good reason. If those strings are encoded, look at what the program opens, with `strace`. Module 14 shows how.
+
+  </details>
+
 - The opaque predicate uses `x*x + x`. Can you think of other mathematical facts that could be used as opaque predicates?
+
+  <details>
+  <summary>Answer</summary>
+
+  A square divided by 4 never leaves a remainder of 2 or 3, so `(x*x & 3) > 1` is always false. `7*y*y - 1` never equals `x*x`. Watch out for facts that are true in math and false on a computer. The product of three consecutive integers is always divisible by 3, but not after a 32-bit overflow. Parity and remainders by powers of two survive an overflow, which is why most opaque predicates use them.
+
+  </details>
+
 - The junk computation was easy to identify because its result was discarded. What if the malware author had used the result (e.g., as a loop bound that always equals the same value)? How would that change your analysis?
+
+  <details>
+  <summary>Answer</summary>
+
+  Then you couldn't dismiss it by looking at the caller. You'd have to show that its result never changes. Emulate it with several inputs, or set a breakpoint and watch. If the value is always the same, replace the call with that constant in your notes, or patch it, and the code after it becomes simple.
+
+  </details>
+
 - You decoded the key using static analysis. What are the advantages of emulation-based decoding versus manual XOR? When would each approach be better?
+
+  <details>
+  <summary>Answer</summary>
+
+  By hand is quickest for one short string with a simple cipher, and you learn exactly how it works. Emulation pays off when there are many strings, or when the algorithm is long. You don't have to understand it, and you can't make a mistake copying it. Its weak spot is code that needs libraries, files, or the network.
+
+  </details>
+
 - After patching the binary, you exported it. What might go wrong if the binary had integrity checks (checksums over its own code)?
+
+  <details>
+  <summary>Answer</summary>
+
+  The program would notice that its code changed, and exit or behave differently. You'd have to patch that check too, or give it the original value. Changing the running process in a debugger isn't automatically safer: a software breakpoint writes a byte into the code, so a checksum sees that as well. Hardware breakpoints don't.
+
+  </details>
 
 ## Further Reading
 
